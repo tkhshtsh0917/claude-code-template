@@ -55,6 +55,21 @@ This merges the sandbox and credential settings into `~/.claude/settings.json` (
 - `sandbox.network.strictAllowlist: true` makes sandboxed commands fail to reach any host that is not in `sandbox.network.allowedDomains`; there is no prompt to allow it once. Before you use another service (Hugging Face, a private package index, a cloud API), add its hosts to that list in `~/.claude/settings.json`.
 - `DISABLE_AUTOUPDATER` turns off the built-in updater. Install Claude Code with mise instead (`mise use -g claude@latest`) and update with `mise upgrade`; mise's `minimum_release_age` delays new releases of every tool until they have been public for a while.
 
+## API keys for the applications you build
+
+When you build an application that calls an LLM or another paid API, its keys never pass through Claude:
+
+- Claude's file tools cannot read `.env` files, and sandboxed commands run without `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `HF_TOKEN` and the other variables listed in `sandbox.credentials.envVars`. With the strict allowlist, sandboxed commands cannot reach the API hosts either.
+- None of this affects Claude Code's own connection to Anthropic, or anything you run in your own terminal.
+
+A workable split:
+
+1. **Develop and test without keys.** Make the LLM client replaceable and use a fake client or recorded responses in tests. Claude can run these freely in the sandbox, and they cover most of an agent's loop, parsing and error handling.
+2. **Run tests against the real API yourself.** Mark them (for example `@pytest.mark.live`, run with `pytest -m live`) and run them in your terminal, with the key from `.env` or injected per run by a secret manager (for example `op run --env-file=.env.tpl -- uv run pytest -m live`).
+3. **Keep production keys in the deployment platform's secret store.**
+
+If you want Claude to call a real API in a project, open it on purpose and narrowly: add the API's hosts to `sandbox.network.allowedDomains` in that project's `.claude/settings.local.json` (not committed), and give it a separate key for that project with a low spending limit, under a variable name that is not in the deny list (for example `MYAPP_LLM_KEY`). Do not take your everyday keys out of the deny list.
+
 ## Workflows
 
 | Command | What it does |
