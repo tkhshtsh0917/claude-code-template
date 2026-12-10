@@ -41,6 +41,8 @@
       "Edit(.claude/settings.json)",
       "Edit(.claude/settings.local.json)",
       "Edit(.claude/hooks/**)",
+      "Edit(.claude/skills/**)",
+      "Edit(.claude/agents/**)",
       "Edit(.mcp.json)",
       "Edit(.github/workflows/**)",
       "Edit(mise.toml)",
@@ -54,6 +56,9 @@
       "Edit(~/.profile)",
       "Edit(~/.gitconfig)"
     ]
+  },
+  "skillOverrides": {
+    "code-review": "user-invocable-only"
   },
   "hooks": {
     "PreToolUse": [
