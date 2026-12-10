@@ -81,3 +81,21 @@ class GitConfigTest(VerdictTable):
                 (ALLOW, "git config --global --get user.name"),
             ]
         )
+
+
+class HookBypassTest(VerdictTable):
+    def test_skipping_pre_commit_asks(self) -> None:
+        self.check(
+            [
+                (ASK, "git commit --no-verify -m 'wip'"),
+                (ASK, "git commit -nm 'wip'"),
+                (ASK, "git -C . commit -n -m wip"),
+                (ASK, "SKIP=secrets git commit -m wip"),
+                (ASK, "env PRE_COMMIT_ALLOW_NO_CONFIG=1 git commit -m wip"),
+                (ASK, "git merge --no-verify feature"),
+                (ASK, "git push --no-verify origin feat"),
+                (ALLOW, "git commit -m 'fix: handle -n flag in parser'"),
+                (ALLOW, "git commit -am 'docs: update'"),
+                (ALLOW, "GIT_AUTHOR_DATE=now git commit -m x"),
+            ]
+        )

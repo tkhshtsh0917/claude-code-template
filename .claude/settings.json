@@ -43,6 +43,8 @@
       "Edit(.claude/hooks/**)",
       "Edit(.mcp.json)",
       "Edit(.github/workflows/**)",
+      "Edit(mise.toml)",
+      "Edit(.pre-commit-config.yaml)",
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude.json)",
       "Edit(~/.zshrc)",

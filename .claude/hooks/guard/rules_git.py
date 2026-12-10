@@ -14,6 +14,8 @@ from guard.model import ALLOWED, Verdict, ask, deny
 _GLOBAL_WITH_ARG = frozenset("-C -c --git-dir --work-tree --namespace --super-prefix --config-env".split())
 _EXEC_CONFIG = ("core.hookspath", "core.fsmonitor", "core.sshcommand", "core.pager", "core.editor")
 _PUSH_DESTRUCTIVE = frozenset("--force -f --mirror --delete -d --prune".split())
+# Environment variables that make pre-commit skip or ignore its hooks.
+_HOOK_SKIP_ENV = frozenset(["SKIP", "PRE_COMMIT_ALLOW_NO_CONFIG"])
 
 
 def check_git(inv: Invocation) -> Verdict:
@@ -23,6 +25,8 @@ def check_git(inv: Invocation) -> Verdict:
     config, sub, args = _split(inv.args)
     if any(key.lower().startswith(_EXEC_CONFIG) for key in config):
         return ask("git -c sets an option that runs arbitrary commands")
+    if sub in ("commit", "push", "merge") and _skips_hooks(sub, args, inv.env_names):
+        return ask(f"git {sub} would skip the repository's pre-commit checks")
 
     rule = _RULES.get(sub)
     return rule(args) if rule else ALLOWED
@@ -50,6 +54,11 @@ def _flags(args: tuple[str, ...]) -> set[str]:
         elif arg.startswith("-") and len(arg) > 1:
             flags.update("-" + letter for letter in arg[1:])
     return flags
+
+
+def _skips_hooks(sub: str, args: tuple[str, ...], env_names: tuple[str, ...]) -> bool:
+    flags = _flags(args) if sub == "commit" else {arg for arg in args if arg.startswith("--")}
+    return "--no-verify" in flags or (sub == "commit" and "-n" in flags) or bool(_HOOK_SKIP_ENV & set(env_names))
 
 
 def _push(args: tuple[str, ...]) -> Verdict:

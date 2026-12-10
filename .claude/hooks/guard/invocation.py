@@ -47,12 +47,13 @@ class Invocation:
     args: tuple[str, ...]
     via_xargs: bool = False
     herestring: str = ""
+    env_names: tuple[str, ...] = ()  # variables assigned for this command, e.g. SKIP=...
 
 
 def resolve(words: list[str]) -> Invocation | None:
     """Return the effective invocation, or ``None`` for a non-command."""
-    words, herestring = _strip_redirections(words)
-    via_xargs = False
+    original, herestring = _strip_redirections(words)
+    words, via_xargs = original, False
     while words:
         head = os.path.basename(words[0])
         if words[0] in KEYWORDS or _ASSIGNMENT.match(words[0]):
@@ -61,7 +62,9 @@ def resolve(words: list[str]) -> Invocation | None:
             via_xargs = via_xargs or head == "xargs"
             words = _skip_wrapper(head, words[1:])
         else:
-            return Invocation(head, tuple(words[1:]), via_xargs, herestring)
+            prefix = original[: len(original) - len(words)]
+            env_names = tuple(word.split("=", 1)[0] for word in prefix if _ASSIGNMENT.match(word))
+            return Invocation(head, tuple(words[1:]), via_xargs, herestring, env_names)
     return None
 
 
