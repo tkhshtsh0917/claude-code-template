@@ -37,7 +37,7 @@ python3 .template/install_project.py ../your-repo            # show what would c
 python3 .template/install_project.py ../your-repo --write    # apply it
 ```
 
-It copies `.claude/` (hooks, skills, agents, `CLAUDE.md`, this README) and `REVIEW.md`, merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, and nothing is written through a symbolic link.
+It copies `.claude/` (hooks, skills, agents, `CLAUDE.md`, `review-rules.md`, this README), merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, and nothing is written through a symbolic link.
 
 ## Install the user layer (once per machine)
 
@@ -57,8 +57,8 @@ This merges the sandbox and credential settings into `~/.claude/settings.json` (
 | Command | What it does |
 | --- | --- |
 | `/design-review <doc>` | Five read-only critics (operability, ML and data validity, API contract, security and privacy, red team) review a design document or ADR. Findings must quote the document; quotes are checked before reporting |
-| `/code-review` | Claude Code's bundled review, set to run only when you ask. It follows the root `REVIEW.md` as committed on the remote's default branch, so push changes to that file before relying on them |
-| `/ml-review [range]` | A read-only reviewer that has not seen your conversation checks numerics, leakage, metrics, sampling and evaluation claims, using the local `REVIEW.md` |
+| `/code-review` | Claude Code's bundled review, set to run only when you ask. It follows `CLAUDE.md`, which imports the review rules in `.claude/review-rules.md` |
+| `/ml-review [range]` | A read-only reviewer that has not seen your conversation checks numerics, leakage, metrics, sampling and evaluation claims, under the same review rules |
 | `/paper-survey <question> [dir]` | Literature survey with one note per paper. Every reference is matched to a record in arXiv, Crossref, OpenAlex or Semantic Scholar, and a Stop hook keeps the session from finishing while a note disagrees with its record |
 | `/kb-maintenance` | User layer. Audits an Obsidian vault (broken links, orphans, ambiguous names, empty notes, front matter) with a read-only script and applies only approved fixes. Never deletes notes |
 

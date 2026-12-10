@@ -4,8 +4,9 @@
 Template: fill in the TODO cells, delete rows that do not apply, and keep this
 file under 200 lines. Claude Code reads it from .claude/CLAUDE.md as well as
 from a CLAUDE.md at the root; keep project rules in one of the two. Put
-review-only rules in REVIEW.md and personal preferences in CLAUDE.local.md
-(not committed) or ~/.claude/CLAUDE.md.
+review-only rules in .claude/review-rules.md (imported at the end of this
+file) and personal preferences in CLAUDE.local.md (not committed) or
+~/.claude/CLAUDE.md.
 -->
 
 ## Project settings
@@ -49,6 +50,12 @@ review-only rules in REVIEW.md and personal preferences in CLAUDE.local.md
 | Command | Use |
 | --- | --- |
 | `/design-review <doc>` | Five read-only critics review a design document or ADR |
-| `/code-review` | Bundled general review; follows `REVIEW.md` as pushed to the default branch |
+| `/code-review` | Bundled general review; follows the review rules below |
 | `/ml-review [range]` | Read-only review of ML and IR correctness |
 | `/paper-survey <question> [dir]` | Literature survey with verified references, one note per paper |
+
+## Review rules
+
+The rules for every code review are in `.claude/review-rules.md`, imported here:
+
+@review-rules.md

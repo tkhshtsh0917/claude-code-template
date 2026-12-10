@@ -23,6 +23,7 @@ PROJECT_FILES = (
     ".claude/skills",
     ".claude/agents",
     ".claude/CLAUDE.md",
+    ".claude/review-rules.md",
     "CLAUDE.md",
     ".mcp.json",
     ".github/workflows",
