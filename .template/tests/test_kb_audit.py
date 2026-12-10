@@ -63,6 +63,33 @@ class AuditTest(unittest.TestCase):
     def test_hidden_folders_are_not_counted(self) -> None:
         self.assertEqual(self.report["notes"], 7)
 
+    def test_links_are_credited_to_the_note_they_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            vault = Path(tmp)
+            notes = {
+                "A/Index.md": "a",
+                "B/Index.md": "b",
+                "hub.md": "[[A/Index]] and [guide](docs/Guide%20One.md) and [site](https://example.com/x.md)",
+                "docs/Guide One.md": "[back](../hub.md) [gone](missing.md)",
+            }
+            for name, text in notes.items():
+                (vault / name).parent.mkdir(parents=True, exist_ok=True)
+                (vault / name).write_text(text, encoding="utf-8")
+            report = audit(vault, [])
+
+            self.assertEqual(report["orphans"], ["B/Index.md"])
+            self.assertEqual([b["target"] for b in report["broken_links"]], ["missing.md"])
+
+    def test_files_behind_symbolic_links_are_not_read(self) -> None:
+        secret = self.vault / ".obsidian" / "secret.md"
+        secret.write_text("[[Leaked Target]]", encoding="utf-8")
+        (self.vault / "visible.md").symlink_to(secret)
+        (self.vault / "linked-folder").symlink_to(self.vault / ".obsidian", target_is_directory=True)
+        report = audit(self.vault, ["tags"])
+
+        self.assertEqual(report["notes"], 7)
+        self.assertNotIn("Leaked Target", str(report))
+
     def test_refuses_a_folder_that_is_not_a_vault(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             command = [sys.executable, "-I", str(KB_SCRIPTS / "kb_audit.py"), tmp]

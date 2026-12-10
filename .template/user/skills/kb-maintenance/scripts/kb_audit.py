@@ -3,8 +3,10 @@
 
 Reports links to notes or files that do not exist, notes nothing links to,
 note names shared by several notes (their links are ambiguous), empty notes,
-and front matter that is unterminated or lacks required keys. Hidden folders
-(.obsidian, .git, .trash and others) are skipped and never read.
+and front matter that is unterminated or lacks required keys. Both wikilinks
+and Markdown links to files in the vault count. Hidden folders (.obsidian,
+.git, .trash and others) are skipped and never read, and so is anything
+reached through a symbolic link, which could point into them or out of the vault.
 
 Usage (Python 3.9+, standard library only):
     python3 -I kb_audit.py <vault> [--require key,key] [--json]
@@ -14,23 +16,31 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import unquote
 
 _LINK = re.compile(r"(!?)\[\[([^\]\n]+?)\]\]")
+_MD_LINK = re.compile(r"(!?)\[[^\]\n]*\]\(<?([^)\s>]+)>?(?:\s+\"[^\"\n]*\")?\)")
+_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 _KEY = re.compile(r"^([A-Za-z0-9_-]+):", re.MULTILINE)
 _LIMIT = 50  # entries per section in the text report
 
 
 def vault_files(vault: Path) -> list[Path]:
-    """All files under the vault, relative to it, outside hidden folders."""
+    """All regular files under the vault, relative to it, outside hidden folders and not behind links."""
+    root = vault.resolve()
     files = []
     for path in sorted(vault.rglob("*")):
         relative = path.relative_to(vault)
-        if path.is_file() and not any(part.startswith(".") for part in relative.parts):
+        if any(part.startswith(".") for part in relative.parts) or path.is_symlink() or not path.is_file():
+            continue
+        if path.resolve() == root / relative:  # otherwise a folder on the way is a symbolic link
             files.append(relative)
     return files
 
@@ -50,23 +60,56 @@ def link_target(raw: str) -> str:
     return re.split(r"[|#^]", raw, maxsplit=1)[0].strip()
 
 
-def resolver(files: list[Path]) -> Callable[[str], bool]:
-    """Return a function that tells whether a link target exists, as Obsidian resolves it."""
-    names = {path.with_suffix("").as_posix().lower() for path in files if path.suffix == ".md"}
-    names |= {path.as_posix().lower() for path in files if path.suffix != ".md"}
+def resolver(files: list[Path]) -> Callable[[str], list[str]]:
+    """Return a function that maps a wikilink target to the vault paths it can mean.
 
-    def exists(target: str) -> bool:
-        key = target.lower().removesuffix(".md")
-        return any(name == key or name.endswith("/" + key) for name in names)
+    Obsidian matches a bare name anywhere in the vault and a name with folders
+    by the end of the path; notes are matched without their ``.md``.
+    """
+    keys = {path.as_posix(): path.as_posix().lower() for path in files}
+    keys.update({path.as_posix(): path.with_suffix("").as_posix().lower() for path in files if path.suffix == ".md"})
 
-    return exists
+    def matches(target: str) -> list[str]:
+        key = target.lower().removesuffix(".md").strip("/")
+        return [path for path, name in keys.items() if name == key or name.endswith("/" + key)]
+
+    return matches
+
+
+def markdown_target(note: Path, raw: str, paths: dict[str, str]) -> list[str] | None:
+    """The vault file a Markdown link points to; ``None`` for web links and anchors."""
+    target = unquote(raw.split("#", 1)[0])
+    if not target or _SCHEME.match(raw):
+        return None
+    relative = posixpath.normpath(posixpath.join(note.parent.as_posix(), target))
+    for candidate in (relative, target.lstrip("/")):
+        for name in (candidate, candidate + ".md"):
+            if name.lower() in paths:
+                return [paths[name.lower()]]
+    return []
+
+
+def links(
+    note: Path, body: str, matches: Callable[[str], list[str]], paths: dict[str, str]
+) -> Iterator[dict[str, Any]]:
+    """Every link in ``body`` to something in the vault, with the files it resolves to."""
+    text = _CODE.sub("", body)
+    for embed, raw in _LINK.findall(text):
+        target = link_target(raw)
+        if target:  # an empty target is a link to a heading in the same note
+            yield {"target": target, "embed": bool(embed), "found": matches(target)}
+    for embed, raw in _MD_LINK.findall(text):
+        found = markdown_target(note, raw, paths)
+        if found is not None:
+            yield {"target": raw, "embed": bool(embed), "found": found}
 
 
 def audit(vault: Path, required: list[str]) -> dict[str, Any]:
     """Collect every finding for the vault."""
     files = vault_files(vault)
     notes = [path for path in files if path.suffix == ".md"]
-    exists = resolver(files)
+    matches = resolver(files)
+    paths = {path.as_posix().lower(): path.as_posix() for path in files}
     inbound: dict[str, set[str]] = defaultdict(set)
     report: dict[str, Any] = {"notes": len(notes), "broken_links": [], "empty": [], "front_matter": []}
 
@@ -81,20 +124,19 @@ def audit(vault: Path, required: list[str]) -> dict[str, Any]:
         if not body.strip():
             report["empty"].append(note.as_posix())
 
-        for embed, raw in _LINK.findall(_CODE.sub("", body)):
-            target = link_target(raw)
-            if not target:
-                continue  # a link to a heading in the same note
-            if exists(target):
-                inbound[Path(target).name.lower().removesuffix(".md")].add(note.stem.lower())
-            else:
-                report["broken_links"].append({"note": note.as_posix(), "target": target, "embed": bool(embed)})
+        for link in links(note, body, matches, paths):
+            for found in link["found"]:
+                inbound[found].add(note.as_posix())
+            if not link["found"]:
+                report["broken_links"].append(
+                    {"note": note.as_posix(), "target": link["target"], "embed": link["embed"]}
+                )
 
     by_stem: dict[str, list[str]] = defaultdict(list)
     for note in notes:
         by_stem[note.stem.lower()].append(note.as_posix())
-    report["orphans"] = [n.as_posix() for n in notes if not (inbound[n.stem.lower()] - {n.stem.lower()})]
-    report["ambiguous_names"] = {stem: paths for stem, paths in by_stem.items() if len(paths) > 1}
+    report["orphans"] = [n.as_posix() for n in notes if not (inbound[n.as_posix()] - {n.as_posix()})]
+    report["ambiguous_names"] = {stem: found for stem, found in by_stem.items() if len(found) > 1}
     return report
 
 
