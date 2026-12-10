@@ -75,7 +75,7 @@ If you want Claude to call a real API in a project, open it on purpose and narro
 | Command | What it does |
 | --- | --- |
 | `/design-review <doc>` | Five read-only critics (operability, ML and data validity, API contract, security and privacy, red team) review a design document or ADR. Findings must quote the document; quotes are checked before reporting |
-| `/code-review` | Claude Code's bundled review, set to run only when you ask. It follows `CLAUDE.md`, which imports the review rules in `.claude/review-rules.md` |
+| `/code-review` | Claude Code's bundled review, set to run only when you ask. It follows `CLAUDE.md`, which imports the review rules in `.claude/review-rules.md`: a starting set covering findings, changes and tests, performance claims, ML and IR code, and security, meant to be trimmed per project |
 | `/ml-review [range]` | A read-only reviewer that has not seen your conversation checks numerics, leakage, metrics, sampling and evaluation claims, under the same review rules |
 | `/paper-survey <question> [dir]` | Literature survey with one note per paper. Every reference is matched to a record in arXiv, Crossref, OpenAlex or Semantic Scholar, and a Stop hook keeps the session from finishing while a note disagrees with its record |
 | `/kb-maintenance` | User layer. Audits an Obsidian vault (broken links, orphans, ambiguous names, empty notes, front matter) with a read-only script and applies only approved fixes. Never deletes notes |

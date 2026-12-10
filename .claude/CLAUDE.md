@@ -57,6 +57,6 @@ file) and personal preferences in CLAUDE.local.md (not committed) or
 
 ## Review rules
 
-The rules for every code review are in `.claude/review-rules.md`, imported here:
+The rules for every code review are in `.claude/review-rules.md`, imported here. They are a starting point: trim and extend them for this project.
 
 @review-rules.md
