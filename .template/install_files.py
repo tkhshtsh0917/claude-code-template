@@ -36,7 +36,7 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
             if _SKIP & set(relative.parts):
                 continue
             target = target_root / relative
-            if _through_link(target_root, relative):
+            if through_link(target_root, relative):
                 action = "link"  # writing would follow the link out of the target folder
             elif not target.exists():
                 action = "add"
@@ -48,7 +48,7 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
     return copies
 
 
-def _through_link(root: Path, relative: Path) -> bool:
+def through_link(root: Path, relative: Path) -> bool:
     """True if the target or a folder between ``root`` and it is a symbolic link."""
     path = root
     for part in relative.parts:

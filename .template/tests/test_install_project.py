@@ -76,6 +76,21 @@ class InstallProjectTest(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertIn("CLAUDE.md", notes[0])
 
+    def test_linked_settings_and_gitignore_are_not_written_through(self) -> None:
+        outside = Path(self.tmp.name) / "outside"
+        write_tree(outside, {"settings.json": "{}", "ignore": "keep\n"})
+        (self.repo / ".claude/settings.json").unlink()
+        (self.repo / ".claude/settings.json").symlink_to(outside / "settings.json")
+        (self.repo / ".gitignore").unlink()
+        (self.repo / ".gitignore").symlink_to(outside / "ignore")
+
+        notes = run(self.repo, self.template, write=True)
+
+        self.assertEqual((outside / "settings.json").read_text(), "{}")
+        self.assertEqual((outside / "ignore").read_text(), "keep\n")
+        self.assertTrue((self.repo / ".gitignore").is_symlink())
+        self.assertEqual(sum("a symbolic link is in the way; merge it by hand" in n for n in notes), 2)
+
 
 class InstallFilesTest(unittest.TestCase):
     def test_conflicts_are_reported_and_kept(self) -> None:

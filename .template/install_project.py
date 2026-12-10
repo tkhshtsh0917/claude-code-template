@@ -2,7 +2,7 @@
 
 Copies the hooks, agents, skills, CLAUDE.md, review-rules.md and README.md
 under .claude/; a file that already exists, or would be written through a
-symbolic link, is kept and reported. Merges
+symbolic link, is kept and reported (that includes the two files below). Merges
 .claude/settings.json the way install_user.py merges user settings (only
 adds), and appends the template's .gitignore entries that are missing.
 Nothing is written unless ``--write`` is given.
@@ -80,11 +80,17 @@ def run(repository: Path, root: Path, write: bool) -> list[str]:
     copies = install_files.plan(root, repository, FILES)
     ignores = missing_ignores(repository / ".gitignore")
     notes += install_files.describe(copies) + [f"add to .gitignore: {line}" for line in ignores]
+
+    # A link in the repository could send these two writes to a file outside it.
+    linked = [
+        name for name in (".claude/settings.json", ".gitignore") if install_files.through_link(repository, Path(name))
+    ]
+    notes += [f"skip {repository / name} (a symbolic link is in the way; merge it by hand)" for name in linked]
     if write:
-        if merged != current:
+        if merged != current and ".claude/settings.json" not in linked:
             write_atomically(settings, merged)
         install_files.apply(copies)
-        if ignores:
+        if ignores and ".gitignore" not in linked:
             append_ignores(repository / ".gitignore", ignores)
     return notes
 
