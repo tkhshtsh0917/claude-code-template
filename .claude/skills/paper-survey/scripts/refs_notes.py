@@ -48,11 +48,35 @@ def slug(text: str, words: int = 6) -> str:
 
 
 def note_name(found: dict[str, Any]) -> str:
-    """File name for a paper note: <year>-<first author>-<title words>.md."""
-    authors = [a for a in found.get("authors") or [] if a.strip()]
+    """Base file name for a paper note: <year>-<first author>-<title words>.md."""
+    authors = [a for a in found.get("authors") or [] if isinstance(a, str) and a.strip()]
     first = slug((authors[0].split(",")[0].split() or [""])[-1], 1) if authors else ""
-    title = slug(found.get("title", "")) or slug(found.get("arxiv_id") or found.get("doi") or "untitled", 4)
+    title = slug(found.get("title") or "") or slug(found.get("arxiv_id") or found.get("doi") or "untitled", 4)
     return f"{found.get('year') or 'nd'}-{first or 'anon'}-{title}.md"
+
+
+def note_names(resolved: list[dict[str, Any]]) -> list[str | None]:
+    """The note file name of each accepted result (None for the others), unique per paper.
+
+    Two different papers can share year, first author and the first title
+    words; the later one then gets its identifier appended. The same paper
+    found twice keeps one note.
+    """
+    names: list[str | None] = []
+    owners: dict[str, tuple[str, str, str]] = {}
+    for result in resolved:
+        found = result.get("found")
+        if result.get("status") not in ACCEPTED or not found:
+            names.append(None)
+            continue
+        identity = (found.get("doi") or "", found.get("arxiv_id") or "", found.get("title") or "")
+        name = note_name(found)
+        if owners.setdefault(name, identity) != identity:
+            suffix = slug(found.get("arxiv_id") or found.get("doi") or "", 4) or str(len(names))
+            name = name[: -len(".md")] + f"-{suffix}.md"
+            owners.setdefault(name, identity)
+        names.append(name)
+    return names
 
 
 def front_matter(result: dict[str, Any]) -> str:
@@ -86,11 +110,11 @@ def _identifiers(text: str) -> set[str]:
 def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
     """Return every problem that keeps the survey from being complete."""
     notes_dir = Path(state["notes_dir"])
-    accepted = [r for r in resolved if r["status"] in ACCEPTED and r["found"]]
-    known = set().union(*(_identifiers(json.dumps(r["found"])) for r in accepted)) if accepted else set()
+    accepted = [(r, name) for r, name in zip(resolved, note_names(resolved)) if name]
+    known = set().union(*(_identifiers(json.dumps(r["found"])) for r, _ in accepted)) if accepted else set()
     problems: list[str] = []
-    for result in accepted:
-        problems += _check_note(notes_dir / note_name(result["found"]), result, known)
+    for result, name in accepted:
+        problems += _check_note(notes_dir / name, result, known)
 
     survey = notes_dir / state["survey_note"]
     if not survey.exists():

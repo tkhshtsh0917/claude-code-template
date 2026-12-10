@@ -70,13 +70,31 @@ def year_agreement(cited: Any, found: Any) -> float:
 
 
 def score(cited: dict[str, Any], found: dict[str, Any]) -> int:
-    """Score a found record against the cited reference, 0-100."""
+    """Score a found record against the cited reference, 0-100.
+
+    Fields may be missing, null or of the wrong type (they come from scouts
+    and public APIs); such a field simply does not count as a match.
+    """
     value = (
-        0.6 * title_similarity(cited.get("title", ""), found.get("title", ""))
-        + 0.2 * author_overlap(cited.get("authors") or [], found.get("authors") or [])
-        + 0.2 * year_agreement(cited.get("year"), found.get("year"))
+        0.6 * title_similarity(_text(cited.get("title")), _text(found.get("title")))
+        + 0.2 * author_overlap(_names(cited.get("authors")), _names(found.get("authors")))
+        + 0.2 * year_agreement(_year(cited.get("year")), _year(found.get("year")))
     )
     return round(100 * value)
+
+
+def _text(value: Any) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _names(value: Any) -> list[str]:
+    return [name for name in value if isinstance(name, str)] if isinstance(value, list) else []
+
+
+def _year(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return int(value) if isinstance(value, str) and value.strip().isdigit() else None
 
 
 def status(value: int) -> str:

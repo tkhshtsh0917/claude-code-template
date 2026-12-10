@@ -24,7 +24,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from refs_lookup import resolve  # noqa: E402
-from refs_notes import ACCEPTED, check, front_matter, load_json, note_name, save_json, slug, state_dir  # noqa: E402
+from refs_notes import check, front_matter, load_json, note_names, save_json, slug, state_dir  # noqa: E402
 
 
 def cmd_start(args: argparse.Namespace) -> int:
@@ -44,21 +44,24 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     """Look up every candidate and print the front matter of the accepted ones."""
     directory = state_dir(args.project, args.session)
     candidates = load_json(directory / "candidates.json")
+    if not isinstance(candidates, list):
+        print("candidates.json must hold a JSON array of objects", file=sys.stderr)
+        return 1
     results = []
-    for index, ref in enumerate(candidates):
+    for index, ref in enumerate(c for c in candidates if isinstance(c, dict)):
         if index:
             time.sleep(args.pause)  # be gentle with the public APIs
         results.append(resolve(ref))
     save_json(directory / "resolved.json", results)
 
     for result in results:
-        title = result["found"]["title"] if result["found"] else result["cited"].get("title", "?")
+        title = result["found"]["title"] if result["found"] else result["cited"].get("title") or "(no title)"
         print(f"{result['status']:>10} {result['score']:>3}  {title}")
         for error in result["errors"]:
             print(f"{'':>15}lookup error: {error}")
-    for result in results:
-        if result["status"] in ACCEPTED:
-            print(f"\n### {note_name(result['found'])}\n{front_matter(result)}", end="")
+    for result, name in zip(results, note_names(results)):
+        if name:
+            print(f"\n### {name}\n{front_matter(result)}", end="")
     return 0
 
 

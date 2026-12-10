@@ -8,7 +8,7 @@ hooks:
   Stop:
     - hooks:
         - type: command
-          command: 'python3 -I "${CLAUDE_PROJECT_DIR}/.claude/skills/paper-survey/scripts/refs.py" stop-hook'
+          command: 'python3 -I "${CLAUDE_PROJECT_DIR}/.claude/skills/paper-survey/scripts/refs.py" stop-hook || exit 1'
           timeout: 30
 ---
 

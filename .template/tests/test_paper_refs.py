@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from tests.support import PAPER_SCRIPTS, importable
 
@@ -17,7 +17,7 @@ importable(PAPER_SCRIPTS)
 
 from refs_lookup import normalize_arxiv, normalize_doi, resolve  # noqa: E402
 from refs_match import score, title_similarity  # noqa: E402
-from refs_notes import check, front_matter, note_name, parse_front_matter, save_json  # noqa: E402
+from refs_notes import check, front_matter, note_name, note_names, parse_front_matter, save_json  # noqa: E402
 
 PAPER = {
     "title": "Steering Semantic Data Processing With DocWrangler",
@@ -78,6 +78,12 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(result["found"]["doi"], "10.1145/3746059.3747625")
         self.assertTrue(any("crossref:" in error for error in result["errors"]))
 
+    def test_missing_or_mistyped_fields_do_not_crash(self) -> None:
+        cited = {"title": None, "authors": [None, "Shreya Shankar"], "year": "2025", "arxiv_id": "2504.14764"}
+        result = resolve(cited, fake_get({"https://export.arxiv.org/": ATOM}))
+        self.assertIn(result["status"], ("probable", "not_found"))
+        self.assertEqual(score({"title": None}, {"title": None}), 20)  # only the neutral author and year parts
+
     def test_fabricated_reference_is_not_found(self) -> None:
         empty = {
             "https://api.crossref.org/": b'{"message": {"items": []}}',
@@ -124,6 +130,21 @@ class CheckTest(unittest.TestCase):
         problems = " | ".join(check(self.state, [self.result]))
         for expected in ("title differs", "TODO left", "unverified identifier 2401.00001"):
             self.assertIn(expected, problems)
+
+    def test_different_papers_with_the_same_base_name_get_distinct_notes(self) -> None:
+        title = "Dense Retrieval for Japanese Search Systems at Scale"
+        base: dict[str, Any] = {"title": title, "authors": ["Taro Sato"], "year": 2025, "doi": ""}
+        first: dict[str, Any] = {"status": "confirmed", "found": dict(base, arxiv_id="2501.00001")}
+        second: dict[str, Any] = {
+            "status": "confirmed",
+            "found": dict(base, title=title + " II", arxiv_id="2502.00002"),
+        }
+        again: dict[str, Any] = {"status": "probable", "found": dict(base, arxiv_id="2501.00001")}
+        names = note_names([first, second, {"status": "not_found", "found": None}, again])
+        self.assertEqual(names[2], None)
+        self.assertEqual(names[0], names[3])
+        self.assertNotEqual(names[0], names[1])
+        self.assertTrue(str(names[1]).endswith("-2502-00002.md"))
 
     def test_survey_link_without_note_is_reported(self) -> None:
         self.write_complete_survey()
