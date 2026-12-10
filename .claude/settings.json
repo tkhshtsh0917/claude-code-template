@@ -13,6 +13,8 @@
       "Read(*.pem)",
       "Read(*.key)",
       "Read(*.p12)",
+      "Read(*.pfx)",
+      "Read(id_ecdsa*)",
       "Read(id_rsa*)",
       "Read(id_ed25519*)",
       "Read(~/.ssh/**)",
