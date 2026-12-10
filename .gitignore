@@ -1,0 +1,13 @@
+# Personal Claude Code settings and notes: never commit or publish these.
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Caches from running the hook tests.
+__pycache__/
+
+# Environment for the template's own tooling.
+.template/.venv/
+
+# Caches from the template checks.
+.mypy_cache/
+.ruff_cache/
