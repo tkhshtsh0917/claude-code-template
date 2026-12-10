@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run every check on the template's own code: formatting, lint, types, and the
-# hook tests on Python 3.9 (macOS system Python) and on the default python3.
-# Usage: .template/check.sh   (from anywhere; needs uv)
+# hook tests on Python 3.9 (macOS system Python) and on the default python3,
+# after a secret scan of the git history.
+# Usage: .template/check.sh   (from anywhere; needs the tools in mise.toml)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,6 +10,8 @@ cd "$root"
 config=.template/pyproject.toml
 run=(uv run --project .template --frozen)
 
+betterleaks git --redact .
+pre-commit validate-config .pre-commit-config.yaml
 "${run[@]}" ruff format --check --config "$config" .claude/hooks .template
 "${run[@]}" ruff check --config "$config" .claude/hooks .template
 while IFS= read -r -d '' file; do
