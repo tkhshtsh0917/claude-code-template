@@ -85,6 +85,33 @@ class InstallFilesTest(unittest.TestCase):
             self.assertEqual([c.action for c in copies], ["conflict", "same"])
             self.assertEqual((target / "skills/a/SKILL.md").read_text(), "mine")
 
+    def test_symbolic_links_are_not_followed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target, outside = Path(tmp) / "s", Path(tmp) / "t", Path(tmp) / "outside"
+            write_tree(source, {"skills/a/SKILL.md": "new"})
+            outside.mkdir()
+            target.mkdir()
+            (target / "skills").symlink_to(outside, target_is_directory=True)
+            copies = install_files.plan(source, target, ["skills"])
+            install_files.apply(copies)
+
+            self.assertEqual([c.action for c in copies], ["link"])
+            self.assertEqual(list(outside.iterdir()), [])
+
+
+class SymlinkSettingsTest(unittest.TestCase):
+    def test_a_linked_settings_file_stays_a_link(self) -> None:
+        from install_user import write_atomically
+
+        with tempfile.TemporaryDirectory() as tmp:
+            real, link = Path(tmp) / "dotfiles.json", Path(tmp) / "settings.json"
+            real.write_text("{}", encoding="utf-8")
+            link.symlink_to(real)
+            write_atomically(link, {"a": 1})
+
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(json.loads(real.read_text()), {"a": 1})
+
 
 class InstallUserFilesTest(unittest.TestCase):
     def test_user_skills_are_copied_next_to_the_settings(self) -> None:

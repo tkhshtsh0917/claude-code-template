@@ -22,7 +22,7 @@ class Copy:
 
     source: Path
     target: Path
-    action: str  # "add", "same" or "conflict"
+    action: str  # "add", "same", "conflict" or "link"
 
 
 def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Copy]:
@@ -36,7 +36,9 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
             if _SKIP & set(relative.parts):
                 continue
             target = target_root / relative
-            if not target.exists():
+            if _through_link(target_root, relative):
+                action = "link"  # writing would follow the link out of the target folder
+            elif not target.exists():
                 action = "add"
             elif target.is_file() and filecmp.cmp(source, target, shallow=False):
                 action = "same"
@@ -46,10 +48,21 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
     return copies
 
 
+def _through_link(root: Path, relative: Path) -> bool:
+    """True if the target or a folder between ``root`` and it is a symbolic link."""
+    path = root
+    for part in relative.parts:
+        path = path / part
+        if path.is_symlink():
+            return True
+    return False
+
+
 def describe(copies: list[Copy]) -> list[str]:
-    """One line per added or conflicting file."""
+    """One line per file that would be added or is kept as it is."""
     lines = [f"add {c.target}" for c in copies if c.action == "add"]
     lines += [f"keep {c.target} (differs from the template; compare by hand)" for c in copies if c.action == "conflict"]
+    lines += [f"skip {c.target} (a symbolic link is in the way; copy it by hand)" for c in copies if c.action == "link"]
     return lines
 
 

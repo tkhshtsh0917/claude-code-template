@@ -64,7 +64,12 @@ def load(path: Path) -> Any:
 
 
 def write_atomically(path: Path, data: Any) -> None:
-    """Write ``data`` as JSON, keeping the previous file as a backup."""
+    """Write ``data`` as JSON, keeping the previous file as a backup.
+
+    A settings file that is a symbolic link (e.g. into a dotfiles repository)
+    is updated where it points, so the link stays in place.
+    """
+    path = path.resolve() if path.is_symlink() else path
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         backup = path.with_name(f"{path.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}")
