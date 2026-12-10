@@ -54,7 +54,11 @@
         "files.pythonhosted.org",
         "download.pytorch.org",
         "github.com",
-        "objects.githubusercontent.com"
+        "objects.githubusercontent.com",
+        "export.arxiv.org",
+        "api.crossref.org",
+        "api.openalex.org",
+        "api.semanticscholar.org"
       ]
     },
     "credentials": {
