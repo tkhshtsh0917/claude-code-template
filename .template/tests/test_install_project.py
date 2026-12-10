@@ -19,7 +19,8 @@ TEMPLATE_FILES = {
     ".claude/skills/demo/SKILL.md": "---\nname: demo\n---\n",
     ".claude/hooks/__pycache__/x.pyc": "cache",
     "REVIEW.md": "template review rules\n",
-    "CLAUDE.md": "template claude\n",
+    ".claude/CLAUDE.md": "template claude\n",
+    ".claude/README.md": "template readme\n",
 }
 
 
@@ -37,7 +38,8 @@ class InstallProjectTest(unittest.TestCase):
         self.repo = Path(self.tmp.name) / "repo"
         write_tree(self.template, TEMPLATE_FILES)
         write_tree(self.repo, {
-            "CLAUDE.md": "our own rules\n",
+            "README.md": "our project\n",
+            ".claude/CLAUDE.md": "our own rules\n",
             ".gitignore": "node_modules/",
             ".claude/settings.json": json.dumps({"permissions": {"deny": ["Read(secrets/**)"]}, "model": "opus"}),
         })  # fmt: skip
@@ -53,7 +55,9 @@ class InstallProjectTest(unittest.TestCase):
     def test_write_adds_missing_files_and_keeps_existing_ones(self) -> None:
         run(self.repo, self.template, write=True)
 
-        self.assertEqual((self.repo / "CLAUDE.md").read_text(), "our own rules\n")
+        self.assertEqual((self.repo / ".claude/CLAUDE.md").read_text(), "our own rules\n")
+        self.assertEqual((self.repo / "README.md").read_text(), "our project\n")
+        self.assertEqual((self.repo / ".claude/README.md").read_text(), "template readme\n")
         self.assertEqual((self.repo / "REVIEW.md").read_text(), "template review rules\n")
         self.assertTrue((self.repo / ".claude/skills/demo/SKILL.md").exists())
         self.assertFalse((self.repo / ".claude/hooks/__pycache__").exists())

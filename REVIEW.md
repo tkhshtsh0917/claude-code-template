@@ -1,6 +1,6 @@
 # Review rules
 
-These rules are for code review only: the bundled `/code-review` reads this file, and so do the review skills in `.claude/skills/`. General project rules belong in `CLAUDE.md`.
+These rules are for code review only. The bundled `/code-review` reads this file from the repository root as committed on the remote's default branch, so push changes to it before relying on them; `/ml-review` reads the local copy. It stays at the root because that is where `/code-review` looks. General project rules belong in `.claude/CLAUDE.md`.
 
 ## What to report
 

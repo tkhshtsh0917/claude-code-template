@@ -2,8 +2,10 @@
 
 <!--
 Template: fill in the TODO cells, delete rows that do not apply, and keep this
-file under 200 lines. Put review-only rules in REVIEW.md and personal
-preferences in CLAUDE.local.md (not committed) or ~/.claude/CLAUDE.md.
+file under 200 lines. Claude Code reads it from .claude/CLAUDE.md as well as
+from a CLAUDE.md at the root; keep project rules in one of the two. Put
+review-only rules in REVIEW.md and personal preferences in CLAUDE.local.md
+(not committed) or ~/.claude/CLAUDE.md.
 -->
 
 ## Project settings
@@ -32,7 +34,7 @@ preferences in CLAUDE.local.md (not committed) or ~/.claude/CLAUDE.md.
 
 ## Safety settings in this repository
 
-`.claude/settings.json` denies reading secrets and credential files, asks before `git push` and before edits to Claude Code settings, hooks, CI workflows and tool configuration, and runs `.claude/hooks/guard_bash.py` on every Bash command. The guard blocks destructive deletes, force pushes and piping downloads into a shell, and asks before other risky commands. These are enforced; the text in this file is not.
+`.claude/settings.json` denies reading secrets and credential files, asks before `git push` and before edits to Claude Code settings, hooks, skills, agents, CI workflows and tool configuration, and runs `.claude/hooks/guard_bash.py` on every Bash command. The guard catches common destructive commands (deleting the home folder, force pushes, running downloaded code, shell writes to protected files) and asks before other risky ones. The sandbox and the deny rules are the boundary; the guard is a second net, and the text in this file is only guidance. See `.claude/README.md` for the limits.
 
 ## ML and data hygiene
 
@@ -47,6 +49,6 @@ preferences in CLAUDE.local.md (not committed) or ~/.claude/CLAUDE.md.
 | Command | Use |
 | --- | --- |
 | `/design-review <doc>` | Five read-only critics review a design document or ADR |
-| `/code-review` | Bundled general review; follows `REVIEW.md` |
+| `/code-review` | Bundled general review; follows `REVIEW.md` as pushed to the default branch |
 | `/ml-review [range]` | Read-only review of ML and IR correctness |
 | `/paper-survey <question> [dir]` | Literature survey with verified references, one note per paper |
