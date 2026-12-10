@@ -12,7 +12,7 @@ Claude Code applies permission rules, hooks and the sandbox whatever the model d
 | --- | --- | --- |
 | Project settings | `.claude/settings.json` | Denies reading `.env` files, keys and credential stores; asks before `git push` and before edits to Claude Code settings, hooks, skills, agents, CI workflows, `mise.toml` and `.pre-commit-config.yaml`; turns off bypass mode; keeps sandboxed commands from writing `mise.toml`, `.pre-commit-config.yaml` and `.github/workflows` |
 | Bash guard | `.claude/hooks/guard_bash.py` | Reads each Bash command before it runs. Blocks deleting `/`, the home folder or the project's parents, force pushes (`--force`, `--mirror`, deleting remote branches), and downloads that are piped into or later run by a shell; asks before `git push --force-with-lease` and other destructive git commands, git aliases and command-running git options, publishing, package installs and runs (`uvx`, `npx`), network probes (`ping`, `dig`, `nc` and the like), and shell writes to protected files. If the hook itself fails, the command is blocked |
-| User settings | `.template/user/settings.json` → `~/.claude/settings.json` | Turns on the Bash sandbox: writes are limited to the project and temp folders, and package indexes, GitHub and the paper databases are reachable without a prompt (another host asks you, or in auto mode is decided by the classifier). Hides credential files and tokens from sandboxed commands. `gh` and `docker` commands run outside the sandbox, after the normal permission checks |
+| User settings | `.template/user/settings.json` → `~/.claude/settings.json` | Turns on the Bash sandbox: writes are limited to the project and temp folders, and the network to the listed hosts (package indexes, GitHub and the paper databases); with `strictAllowlist`, a connection to any other host is refused in every permission mode. Hides credential files and tokens from sandboxed commands. `gh` and `docker` commands run outside the sandbox, after the normal permission checks |
 | Git hooks | `.pre-commit-config.yaml` | Scans staged changes for secrets with betterleaks and refuses personal settings, `.env` files and keys |
 
 Limits you should know:
@@ -52,6 +52,7 @@ This merges the sandbox and credential settings into `~/.claude/settings.json` (
 
 - `cleanupPeriodDays: 14` makes Claude Code delete session transcripts older than 14 days, including the ones you already have.
 - `sandbox.failIfUnavailable: true` makes Claude Code exit at startup where the sandbox cannot run: native Windows, and Linux without bubblewrap and socat.
+- `sandbox.network.strictAllowlist: true` makes sandboxed commands fail to reach any host that is not in `sandbox.network.allowedDomains`; there is no prompt to allow it once. Before you use another service (Hugging Face, a private package index, a cloud API), add its hosts to that list in `~/.claude/settings.json`.
 - `DISABLE_AUTOUPDATER` turns off the built-in updater. Install Claude Code with mise instead (`mise use -g claude@latest`) and update with `mise upgrade`; mise's `minimum_release_age` delays new releases of every tool until they have been public for a while.
 
 ## Workflows

@@ -53,12 +53,14 @@
       "docker *"
     ],
     "network": {
+      "strictAllowlist": true,
       "allowedDomains": [
         "pypi.org",
         "files.pythonhosted.org",
         "download.pytorch.org",
         "github.com",
         "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
         "export.arxiv.org",
         "api.crossref.org",
         "api.openalex.org",
