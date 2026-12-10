@@ -1,9 +1,10 @@
-"""Merge the template's user-level settings into ~/.claude/settings.json.
+"""Install the template's user layer into ~/.claude: settings, skills and agents.
 
-The merge only adds: lists gain the template's missing items, objects gain
-missing keys, and a value you already set is kept even when the template
-says otherwise (it is reported as a conflict). Nothing is written unless
-``--write`` is given; then the old file is kept as a timestamped backup.
+The settings merge only adds: lists gain the template's missing items,
+objects gain missing keys, and a value you already set is kept even when the
+template says otherwise (it is reported as a conflict). Skills and agents are
+copied only where no file of that name exists. Nothing is written unless
+``--write`` is given; then the old settings file is kept as a timestamped backup.
 
 Usage:
     python3 .template/install_user.py            # show what would change
@@ -22,7 +23,12 @@ import time
 from pathlib import Path
 from typing import Any
 
-TEMPLATE = Path(__file__).resolve().parent / "user" / "settings.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import install_files  # noqa: E402
+
+USER_DIR = Path(__file__).resolve().parent / "user"
+TEMPLATE = USER_DIR / "settings.json"
 DEFAULT_TARGET = Path.home() / ".claude" / "settings.json"
 
 
@@ -75,7 +81,7 @@ def write_atomically(path: Path, data: Any) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--target", type=Path, default=DEFAULT_TARGET, help="settings file to update")
-    parser.add_argument("--write", action="store_true", help="apply the merge instead of only showing it")
+    parser.add_argument("--write", action="store_true", help="apply the changes instead of only showing them")
     args = parser.parse_args()
 
     try:
@@ -85,11 +91,17 @@ def main() -> None:
 
     notes: list[str] = []
     merged = merge(current, load(TEMPLATE), "", notes)
+    copies = install_files.plan(USER_DIR, args.target.parent, ["skills", "agents"])
+    notes += install_files.describe(copies)
     print("\n".join(notes) if notes else "nothing to change")
-    if args.write and merged != current:
-        write_atomically(args.target, merged)
-        print(f"updated: {args.target}")
-    elif not args.write and merged != current:
+
+    changes = merged != current or any(c.action == "add" for c in copies)
+    if args.write and changes:
+        if merged != current:
+            write_atomically(args.target, merged)
+        install_files.apply(copies)
+        print(f"updated: {args.target.parent}")
+    elif changes:
         print("\nrun again with --write to apply")
 
 

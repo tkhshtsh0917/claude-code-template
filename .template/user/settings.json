@@ -29,6 +29,8 @@
     "ask": [
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude.json)",
+      "Edit(~/.claude/skills/**)",
+      "Edit(~/.claude/agents/**)",
       "Edit(~/.zshrc)",
       "Edit(~/.zprofile)",
       "Edit(~/.bashrc)",

@@ -1,0 +1,98 @@
+"""Install the template into an existing repository without overwriting anything.
+
+Copies the hooks, agents and skills under .claude/, plus REVIEW.md and
+CLAUDE.md; a file that already exists is kept and reported. Merges
+.claude/settings.json the way install_user.py merges user settings (only
+adds), and appends the template's .gitignore entries that are missing.
+Nothing is written unless ``--write`` is given.
+
+Usage:
+    python3 .template/install_project.py <repository>            # show what would change
+    python3 .template/install_project.py <repository> --write    # apply it
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import install_files  # noqa: E402
+from install_user import load, merge, write_atomically  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+FILES = [".claude/hooks", ".claude/agents", ".claude/skills", "REVIEW.md", "CLAUDE.md"]
+GITIGNORE = [
+    ".claude/settings.local.json",
+    ".claude/settings.json.bak-*",
+    "CLAUDE.local.md",
+    ".paper-survey/",
+    "__pycache__/",
+]
+NEXT_STEPS = """
+Next steps in the repository:
+- Fill in the TODO rows of CLAUDE.md (or merge them into your existing CLAUDE.md).
+- Optionally copy mise.toml and .pre-commit-config.yaml from the template for the
+  secret scan and the hook tests, then run `mise trust && mise install && mise run setup`.
+- Start Claude Code there and check `/status` and `/hooks`."""
+
+
+def missing_ignores(path: Path) -> list[str]:
+    """The template's .gitignore entries that ``path`` lacks."""
+    present = set(path.read_text(encoding="utf-8").splitlines()) if path.exists() else set()
+    return [line for line in GITIGNORE if line not in present]
+
+
+def append_ignores(path: Path, lines: list[str]) -> None:
+    """Append ``lines`` to a .gitignore under a comment."""
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    prefix = "" if not text or text.endswith("\n") else "\n"
+    path.write_text(
+        text + prefix + "\n# Claude Code (from claude-code-template)\n" + "\n".join(lines) + "\n", encoding="utf-8"
+    )
+
+
+def run(repository: Path, root: Path, write: bool) -> list[str]:
+    """Plan the installation of ``root`` into ``repository``; apply it when ``write``."""
+    settings = repository / ".claude" / "settings.json"
+    try:
+        current = load(settings)
+    except json.JSONDecodeError as exc:
+        sys.exit(f"{settings} is not valid JSON ({exc}); fix it before installing")
+
+    notes: list[str] = []
+    merged = merge(current, load(root / ".claude" / "settings.json"), "", notes)
+    copies = install_files.plan(root, repository, FILES)
+    ignores = missing_ignores(repository / ".gitignore")
+    notes += install_files.describe(copies) + [f"add to .gitignore: {line}" for line in ignores]
+    if write:
+        if merged != current:
+            write_atomically(settings, merged)
+        install_files.apply(copies)
+        if ignores:
+            append_ignores(repository / ".gitignore", ignores)
+    return notes
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("repository", type=Path)
+    parser.add_argument("--write", action="store_true", help="apply the changes instead of only showing them")
+    args = parser.parse_args()
+    repository = args.repository.resolve()
+    if not repository.is_dir() or repository == ROOT:
+        sys.exit(f"{repository} is not a separate existing directory")
+
+    notes = run(repository, ROOT, args.write)
+    print("\n".join(notes) if notes else "nothing to change")
+    if args.write and notes:
+        print(f"updated: {repository}{NEXT_STEPS}")
+    elif notes:
+        print("\nrun again with --write to apply")
+
+
+if __name__ == "__main__":
+    main()

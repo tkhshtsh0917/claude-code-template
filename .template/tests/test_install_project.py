@@ -1,0 +1,102 @@
+"""Installing into an existing repository and the user layer's skills must never overwrite files."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import install_files  # noqa: E402
+from install_project import run  # noqa: E402
+
+TEMPLATE_FILES = {
+    ".claude/settings.json": json.dumps({"permissions": {"deny": ["Read(.env)"]}}),
+    ".claude/skills/demo/SKILL.md": "---\nname: demo\n---\n",
+    ".claude/hooks/__pycache__/x.pyc": "cache",
+    "REVIEW.md": "template review rules\n",
+    "CLAUDE.md": "template claude\n",
+}
+
+
+def write_tree(root: Path, files: dict[str, str]) -> None:
+    for name, text in files.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+
+class InstallProjectTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.template = Path(self.tmp.name) / "template"
+        self.repo = Path(self.tmp.name) / "repo"
+        write_tree(self.template, TEMPLATE_FILES)
+        write_tree(self.repo, {
+            "CLAUDE.md": "our own rules\n",
+            ".gitignore": "node_modules/",
+            ".claude/settings.json": json.dumps({"permissions": {"deny": ["Read(secrets/**)"]}, "model": "opus"}),
+        })  # fmt: skip
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_dry_run_changes_nothing(self) -> None:
+        notes = run(self.repo, self.template, write=False)
+        self.assertTrue(any("keep" in n and "CLAUDE.md" in n for n in notes))
+        self.assertFalse((self.repo / "REVIEW.md").exists())
+
+    def test_write_adds_missing_files_and_keeps_existing_ones(self) -> None:
+        run(self.repo, self.template, write=True)
+
+        self.assertEqual((self.repo / "CLAUDE.md").read_text(), "our own rules\n")
+        self.assertEqual((self.repo / "REVIEW.md").read_text(), "template review rules\n")
+        self.assertTrue((self.repo / ".claude/skills/demo/SKILL.md").exists())
+        self.assertFalse((self.repo / ".claude/hooks/__pycache__").exists())
+
+        settings = json.loads((self.repo / ".claude/settings.json").read_text())
+        self.assertEqual(settings["permissions"]["deny"], ["Read(secrets/**)", "Read(.env)"])
+        self.assertEqual(settings["model"], "opus")
+
+        ignore = (self.repo / ".gitignore").read_text().splitlines()
+        self.assertEqual(ignore[0], "node_modules/")
+        self.assertIn(".claude/settings.local.json", ignore)
+
+    def test_second_run_has_only_the_kept_conflict(self) -> None:
+        run(self.repo, self.template, write=True)
+        notes = run(self.repo, self.template, write=False)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("CLAUDE.md", notes[0])
+
+
+class InstallFilesTest(unittest.TestCase):
+    def test_conflicts_are_reported_and_kept(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source, target = Path(tmp) / "s", Path(tmp) / "t"
+            write_tree(source, {"skills/a/SKILL.md": "new", "skills/b/SKILL.md": "same"})
+            write_tree(target, {"skills/a/SKILL.md": "mine", "skills/b/SKILL.md": "same"})
+            copies = install_files.plan(source, target, ["skills", "agents"])
+            install_files.apply(copies)
+
+            self.assertEqual([c.action for c in copies], ["conflict", "same"])
+            self.assertEqual((target / "skills/a/SKILL.md").read_text(), "mine")
+
+
+class InstallUserFilesTest(unittest.TestCase):
+    def test_user_skills_are_copied_next_to_the_settings(self) -> None:
+        script = Path(__file__).resolve().parents[1] / "install_user.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "settings.json"
+            done = subprocess.run([sys.executable, "-I", str(script), "--target", str(target), "--write"],
+                                  capture_output=True, text=True, timeout=30)  # fmt: skip
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue((Path(tmp) / "skills/kb-maintenance/SKILL.md").exists())
+            self.assertTrue((Path(tmp) / "skills/kb-maintenance/scripts/kb_audit.py").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
