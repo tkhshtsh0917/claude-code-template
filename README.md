@@ -2,9 +2,9 @@
 
 A GitHub template that sets up [Claude Code](https://code.claude.com/docs) safely for machine learning, search and recommendation, NLP and backend work.
 
-- **Safe defaults**: secrets and credentials are off limits, risky shell commands are blocked or need your confirmation, and the Bash sandbox keeps commands inside the project.
+- **Safe defaults**: secrets and credentials are off limits, risky shell commands are blocked or need your confirmation, and the Bash sandbox keeps shell commands inside the project (`gh` and `docker` run outside it).
 - **Workflows**: design review, ML-aware code review, literature surveys with verified references, and Obsidian knowledge base upkeep.
-- **Nothing in your way**: everything lives under `.claude/` and `.template/`, so this README, `LICENSE` and the rest of the root are yours to replace.
+- **Little in your way**: the template's documents and code live under `.claude/` and `.template/`, so this README and `LICENSE` are yours to replace. Keep `mise.toml` and `.pre-commit-config.yaml`, which the setup uses; `.github/workflows/check.yml` tests the template itself and goes when you delete `.template/`.
 
 ## Use it
 
