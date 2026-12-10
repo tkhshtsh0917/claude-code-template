@@ -60,6 +60,15 @@
   "skillOverrides": {
     "code-review": "user-invocable-only"
   },
+  "sandbox": {
+    "filesystem": {
+      "denyWrite": [
+        "./mise.toml",
+        "./.pre-commit-config.yaml",
+        "./.github/workflows"
+      ]
+    }
+  },
   "hooks": {
     "PreToolUse": [
       {
