@@ -10,6 +10,7 @@ that ``refs.py resolve`` prints; ``check`` compares them with resolved.json.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ READ_DEPTHS = ("full", "abstract", "snippet")
 FIELDS = ("title", "authors", "year", "venue", "doi", "arxiv_id", "url", "verified_by", "match_score", "status")
 
 _WIKILINK = re.compile(r"\[\[([^\]|#]+)")
+_PAPER_NOTE = re.compile(r"^(\d{4}|nd)-[a-z0-9]+-")  # the shape of the names from note_name()
 _ARXIV = re.compile(r"\b(\d{4}\.\d{4,5})(?:v\d+)?\b")
 _DOI = re.compile(r"\b(10\.\d{4,9}/[^\s\]\)>\"']+)", re.IGNORECASE)
 
@@ -36,9 +38,11 @@ def load_json(path: Path) -> Any:
 
 
 def save_json(path: Path, data: Any) -> None:
-    """Write a JSON file, creating its directory."""
+    """Write a JSON file in one step, creating its directory, so a crash cannot leave half a file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
 
 
 def slug(text: str, words: int = 6) -> str:
@@ -59,8 +63,8 @@ def note_names(resolved: list[dict[str, Any]]) -> list[str | None]:
     """The note file name of each accepted result (None for the others), unique per paper.
 
     Two different papers can share year, first author and the first title
-    words; the later one then gets its identifier appended. The same paper
-    found twice keeps one note.
+    words; a later one then gets its identifier appended, and a number if
+    that is taken as well. The same paper found twice keeps one note.
     """
     names: list[str | None] = []
     owners: dict[str, tuple[str, str, str]] = {}
@@ -70,20 +74,26 @@ def note_names(resolved: list[dict[str, Any]]) -> list[str | None]:
             names.append(None)
             continue
         identity = (found.get("doi") or "", found.get("arxiv_id") or "", found.get("title") or "")
-        name = note_name(found)
-        if owners.setdefault(name, identity) != identity:
-            suffix = slug(found.get("arxiv_id") or found.get("doi") or "", 4) or str(len(names))
-            name = name[: -len(".md")] + f"-{suffix}.md"
-            owners.setdefault(name, identity)
+        base = note_name(found)[: -len(".md")]
+        identifier = slug(found.get("arxiv_id") or found.get("doi") or "", 8)
+        choices = [base] + ([f"{base}-{identifier}"] if identifier else [])
+        choices += [f"{choices[-1]}-{number}" for number in range(2, len(resolved) + 3)]
+        name = next(f"{choice}.md" for choice in choices if owners.get(f"{choice}.md", identity) == identity)
+        owners[name] = identity
         names.append(name)
     return names
 
 
+def record_fields(result: dict[str, Any]) -> dict[str, Any]:
+    """The front matter values that come from the database record, in the order of ``FIELDS``."""
+    found = result["found"]
+    values = dict(found, verified_by=found.get("source", ""), match_score=result["score"], status=result["status"])
+    return {key: values.get(key, "") for key in FIELDS}
+
+
 def front_matter(result: dict[str, Any]) -> str:
     """YAML front matter for an accepted reference (JSON scalars are valid YAML)."""
-    found = result["found"]
-    values = dict(found, verified_by=found["source"], match_score=result["score"], status=result["status"])
-    lines = [f"{key}: {json.dumps(values.get(key, ''), ensure_ascii=False)}" for key in FIELDS]
+    lines = [f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in record_fields(result).items()]
     return "---\n" + "\n".join(lines) + '\nread_depth: "TODO: full, abstract or snippet"\n---\n'
 
 
@@ -120,10 +130,20 @@ def check(state: dict[str, Any], resolved: list[dict[str, Any]]) -> list[str]:
     if not survey.exists():
         return problems + [f"missing survey note {survey}"]
     text = survey.read_text(encoding="utf-8")
-    names = {path.stem for path in notes_dir.glob("*.md")}
-    problems += [f"{survey.name}: link [[{link}]] has no note" for link in _WIKILINK.findall(text) if link not in names]
-    problems += [f"{survey.name}: unverified identifier {i}" for i in sorted(_identifiers(text) - known)]
-    return problems
+    return problems + _check_survey(survey.name, text, {name[: -len(".md")] for _, name in accepted}, notes_dir, known)
+
+
+def _check_survey(name: str, text: str, papers: set[str], notes_dir: Path, known: set[str]) -> list[str]:
+    """The survey must link every verified paper note, and no paper note that was not verified now."""
+    links = {link.strip() for link in _WIKILINK.findall(text)}
+    others = {path.stem for path in notes_dir.glob("*.md")}
+    problems = [f"{name}: no link to the verified paper note [[{paper}]]" for paper in sorted(papers - links)]
+    for link in sorted(links - papers):
+        if _PAPER_NOTE.match(link):
+            problems.append(f"{name}: [[{link}]] looks like a paper note but was not verified in this survey")
+        elif link not in others:
+            problems.append(f"{name}: link [[{link}]] has no note")
+    return problems + [f"{name}: unverified identifier {i}" for i in sorted(_identifiers(text) - known)]
 
 
 def _check_note(path: Path, result: dict[str, Any], known: set[str]) -> list[str]:
@@ -131,11 +151,10 @@ def _check_note(path: Path, result: dict[str, Any], known: set[str]) -> list[str
         return [f"missing note {path.name} for {result['found']['title']!r}"]
     text = path.read_text(encoding="utf-8")
     meta = parse_front_matter(text)
-    found = result["found"]
     problems = [
         f"{path.name}: {key} differs from the database record"
-        for key in ("title", "doi", "arxiv_id")
-        if meta.get(key) != found.get(key)
+        for key, value in record_fields(result).items()
+        if meta.get(key) != value
     ]
     if meta.get("read_depth") not in READ_DEPTHS:
         problems.append(f"{path.name}: read_depth must be one of {', '.join(READ_DEPTHS)}")

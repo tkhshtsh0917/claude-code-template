@@ -84,6 +84,10 @@ class ResolveTest(unittest.TestCase):
         self.assertIn(result["status"], ("probable", "not_found"))
         self.assertEqual(score({"title": None}, {"title": None}), 20)  # only the neutral author and year parts
 
+    def test_identifiers_of_the_wrong_type_are_ignored(self) -> None:
+        result = resolve({"doi": 42, "arxiv_id": ["x"], "title": 7}, fake_get({}))
+        self.assertEqual((result["status"], result["errors"]), ("not_found", []))
+
     def test_fabricated_reference_is_not_found(self) -> None:
         empty = {
             "https://api.crossref.org/": b'{"message": {"items": []}}',
@@ -146,10 +150,35 @@ class CheckTest(unittest.TestCase):
         self.assertNotEqual(names[0], names[1])
         self.assertTrue(str(names[1]).endswith("-2502-00002.md"))
 
+    def test_many_papers_with_the_same_base_name_and_identifier_prefix_stay_distinct(self) -> None:
+        prefix = "10.1000/a.b.c.d.e.f.g.h"  # longer than the part of the identifier used in the name
+        base: dict[str, Any] = {"title": "Same Title", "authors": ["Taro Sato"], "year": 2025, "arxiv_id": ""}
+        results = [{"status": "confirmed", "found": dict(base, doi=f"{prefix}.{n}")} for n in range(4)]
+        names = note_names(results)
+        self.assertEqual(len(set(names)), 4)
+
     def test_survey_link_without_note_is_reported(self) -> None:
         self.write_complete_survey()
-        (self.notes / "survey.md").write_text("[[2025-ghost-paper]]\n", encoding="utf-8")
-        self.assertIn("has no note", " ".join(check(self.state, [self.result])))
+        (self.notes / "survey.md").write_text(
+            f"[[{self.note.stem}]] [[2025-ghost-paper]] [[glossary]]\n", encoding="utf-8"
+        )
+        problems = " | ".join(check(self.state, [self.result]))
+        self.assertIn("[[2025-ghost-paper]] looks like a paper note but was not verified", problems)
+        self.assertIn("link [[glossary]] has no note", problems)
+
+    def test_survey_must_link_every_verified_paper(self) -> None:
+        self.write_complete_survey()
+        (self.notes / "survey.md").write_text("", encoding="utf-8")
+        self.assertIn("no link to the verified paper note", " ".join(check(self.state, [self.result])))
+
+    def test_edited_authors_year_or_score_are_reported(self) -> None:
+        self.write_complete_survey()
+        text = self.note.read_text(encoding="utf-8")
+        text = text.replace("year: 2025", "year: 2019").replace('"Shreya Shankar"', '"Someone Else"')
+        self.note.write_text(text.replace("match_score: ", "match_score: 1"), encoding="utf-8")
+        problems = " | ".join(check(self.state, [self.result]))
+        for key in ("authors", "year", "match_score"):
+            self.assertIn(f"{key} differs from the database record", problems)
 
 
 class StopHookTest(unittest.TestCase):
@@ -164,6 +193,59 @@ class StopHookTest(unittest.TestCase):
     def test_without_a_survey_the_hook_stays_silent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(self.run_hook(Path(tmp), "abc-123"), "")
+
+    def run_refs(self, project: Path, *args: str) -> subprocess.CompletedProcess[str]:
+        command = [
+            sys.executable,
+            "-I",
+            str(PAPER_SCRIPTS / "refs.py"),
+            *args,
+            "--project",
+            str(project),
+            "--session",
+            "s1",
+        ]
+        return subprocess.run(command, capture_output=True, text=True, timeout=30)
+
+    def test_a_new_survey_does_not_inherit_the_previous_resolution(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self.run_refs(project, "start", "--question", "first", "--notes-dir", "notes")
+            save_json(project / ".paper-survey" / "s1" / "resolved.json", [])
+            started = self.run_refs(project, "start", "--question", "second", "--notes-dir", "notes")
+            survey = [line.split(": ", 1)[1] for line in started.stdout.splitlines() if line.startswith("survey note")][
+                0
+            ]
+            (project / "notes").mkdir()
+            (project / "notes" / survey).write_text("", encoding="utf-8")
+
+            checked = self.run_refs(project, "check")
+            self.assertEqual(checked.returncode, 1)
+            self.assertIn("not resolved yet", checked.stdout)
+
+    def test_a_passed_survey_is_checked_again_at_the_next_stop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = project / ".paper-survey" / "abc-123" / "state.json"
+            save_json(state, {"notes_dir": tmp, "survey_note": "survey.md", "status": "complete"})
+            save_json(state.with_name("resolved.json"), [])
+            (project / "survey.md").write_text("fine\n", encoding="utf-8")
+            self.assertEqual(self.run_hook(project, "abc-123"), "")
+
+            (project / "survey.md").write_text("see arXiv 2401.00001\n", encoding="utf-8")
+            self.assertEqual(json.loads(self.run_hook(project, "abc-123"))["decision"], "block")
+            self.assertEqual(json.loads(state.read_text())["status"], "open")
+
+    def test_damaged_state_blocks_and_can_still_be_abandoned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            state = project / ".paper-survey" / "s1" / "state.json"
+            state.parent.mkdir(parents=True)
+            state.write_text('{"status": "op', encoding="utf-8")
+            self.assertEqual(json.loads(self.run_hook(project, "s1"))["decision"], "block")
+
+            self.assertEqual(self.run_refs(project, "abandon").returncode, 0)
+            self.assertEqual(self.run_hook(project, "s1"), "")
 
     def test_open_incomplete_survey_blocks_and_abandoned_does_not(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

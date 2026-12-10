@@ -151,15 +151,20 @@ def search_semantic_scholar(title: str, get: Getter) -> list[Record]:
     return records
 
 
+def _text(value: Any) -> str:
+    """Scout output is untrusted: anything that is not a string counts as missing."""
+    return value if isinstance(value, str) else ""
+
+
 def resolve(ref: dict[str, Any], get: Getter = http_get) -> dict[str, Any]:
     """Find the best-matching record for one cited reference.
 
     Identifier lookups run first; title searches follow until a record scores
     as confirmed. Network or format errors are recorded, not raised.
     """
-    arxiv_id = normalize_arxiv(ref.get("arxiv_id") or "")
-    doi = normalize_doi(ref.get("doi") or "")
-    title = ref.get("title") or ""
+    arxiv_id = normalize_arxiv(_text(ref.get("arxiv_id")))
+    doi = normalize_doi(_text(ref.get("doi")))
+    title = _text(ref.get("title"))
     lookups: list[tuple[str, Callable[[], list[Record]]]] = []
     if arxiv_id:
         lookups.append(("arxiv", lambda: from_arxiv(arxiv_id, get)))

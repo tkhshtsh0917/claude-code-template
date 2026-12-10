@@ -3,7 +3,10 @@ name: paper-survey
 description: Surveys the literature on a research question using only sources found during the survey, verifies every reference against arXiv, Crossref, OpenAlex or Semantic Scholar, and writes one note per paper plus a survey note. Use for literature reviews and related-work surveys.
 argument-hint: "<research question> [notes directory]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" *)
+allowed-tools:
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" start *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" resolve *)
+  - Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" check *)
 hooks:
   Stop:
     - hooks:
@@ -18,9 +21,9 @@ Request: $ARGUMENTS
 
 Survey the papers on the research question in the request. The notes directory is the second part of the request if given (an absolute path works, e.g. an Obsidian vault folder), otherwise `docs/papers`.
 
-The main risk in a survey is a reference that does not exist or does not say what the note claims. So every paper in the notes must come from a search done in this session and be matched to a database record by `refs.py`; a Stop hook keeps the session from finishing while a note disagrees with its record.
+The main risk in a survey is a reference that does not exist or does not say what the note claims. So every paper in the notes must come from a search done in this session and be matched to a database record by `refs.py`; a Stop hook keeps the session from finishing while a note disagrees with its record, and checks again at every later stop in this session.
 
-Run the script as written below (it is pre-approved in that form). In `--question`, use single quotes and leave out any single quote from the question.
+Run the script as written below (`start`, `resolve` and `check` are pre-approved in that form; `abandon` asks the user). In `--question`, use single quotes and leave out any single quote from the question.
 
 ## Steps
 
@@ -49,11 +52,11 @@ Run the script as written below (it is pre-approved in that form). In `--questio
 
    For `abstract` or `snippet` depth, say what the note cannot tell. Link related notes with `[[file name without .md]]`. Write no arXiv ID or DOI that is not in a printed front matter.
 
-7. **Write the survey note** under the printed name: the question and date; the method (angles, databases, counts of candidates, confirmed, probable and dropped papers); the findings grouped by theme with `[[links]]` to the notes; where papers disagree; open questions; and a table of papers (link, year, status, read depth). Mark `probable` matches as such.
+7. **Write the survey note** under the printed name: the question and date; the method (angles, databases, counts of candidates, confirmed, probable and dropped papers); the findings grouped by theme with `[[links]]` to the notes; where papers disagree; open questions; and a table of papers (link, year, status, read depth). Mark `probable` matches as such. The check requires a `[[link]]` to every accepted paper's note, and rejects links to paper notes that this survey did not verify.
 
 8. **Check.**
    `python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" check --project "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}"`
-   Fix every reported problem and run it again until it passes. If the user asks to stop before that, run the same command with `abandon` instead of `check` and report the survey as incomplete.
+   Fix every reported problem and run it again until it passes. Only if the user asks to stop before that, run the same command with `abandon` instead of `check` (it needs the user's approval) and report the survey as incomplete.
 
 9. **Report** in a few lines: where the survey note is, how many papers were confirmed, probable and dropped, and the main gaps.
 

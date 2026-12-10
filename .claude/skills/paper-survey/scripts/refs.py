@@ -33,6 +33,8 @@ def cmd_start(args: argparse.Namespace) -> int:
     notes_dir = (args.project / args.notes_dir).resolve()
     survey_note = f"survey-{time.strftime('%Y%m%d')}-{slug(args.question) or 'papers'}.md"
     state = {"question": args.question, "notes_dir": str(notes_dir), "survey_note": survey_note, "status": "open"}
+    for stale in ("candidates.json", "resolved.json"):  # an earlier survey's results must not pass for this one
+        (directory / stale).unlink(missing_ok=True)
     save_json(directory / "state.json", state)
     print(f"candidates file: {directory / 'candidates.json'}")
     print(f"notes directory: {notes_dir}")
@@ -79,33 +81,48 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 
 def cmd_abandon(args: argparse.Namespace) -> int:
-    """Stop enforcing completeness for this session."""
+    """Stop enforcing completeness for this session, even if the state file is damaged."""
     path = state_dir(args.project, args.session) / "state.json"
-    save_json(path, dict(load_json(path), status="abandoned"))
+    try:
+        state = load_json(path)
+    except (OSError, ValueError):
+        state = {}
+    save_json(path, dict(state if isinstance(state, dict) else {}, status="abandoned"))
     print("no longer enforced; report the survey as incomplete")
     return 0
 
 
 def stop_hook() -> int:
-    """Block the end of the turn while the session's survey is open and incomplete."""
-    event = json.load(sys.stdin)
-    project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ".")
+    """Block the end of the turn while the session's survey does not pass the check.
+
+    A survey that passed earlier is checked again, so a later edit to a note
+    is caught too. Only ``abandon`` ends the checking. If the state cannot be
+    read, the stop is blocked as well: an unreadable verifier is not a pass.
+    """
     try:
+        event = json.load(sys.stdin)
+        project = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event.get("cwd") or ".")
         directory = state_dir(project, str(event.get("session_id", "")))
-    except ValueError:
-        return 0
+    except (ValueError, AttributeError):
+        return 0  # not a hook event with a usable session id: no survey to look for
     if not (directory / "state.json").exists():
         return 0
-    state = load_json(directory / "state.json")
-    if state.get("status") != "open":
+
+    try:
+        state = load_json(directory / "state.json")
+        if state.get("status") == "abandoned":
+            return 0
+        problems = _problems(directory, state)
+        if bool(problems) != (state.get("status") == "open"):
+            save_json(directory / "state.json", dict(state, status="open" if problems else "complete"))
+    except Exception as exc:  # damaged state or notes that cannot be read
+        problems = [f"the survey's state could not be checked ({type(exc).__name__}: {exc})"]
+    if not problems:
         return 0
 
-    problems = _problems(directory, state)
-    if not problems:
-        save_json(directory / "state.json", dict(state, status="complete"))
-        return 0
     reason = "The paper survey is not complete:\n- " + "\n- ".join(problems[:20])
-    reason += "\nFix these. If the user asked to stop, run `refs.py abandon` and report the survey as incomplete."
+    reason += "\nFix these and run `refs.py check`. To stop without finishing, ask the user, then run"
+    reason += " `refs.py abandon` and report the survey as incomplete."
     print(json.dumps({"decision": "block", "reason": reason}))
     return 0
 
