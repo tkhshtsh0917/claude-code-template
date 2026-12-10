@@ -3,7 +3,8 @@
 Every simple command is checked, including the ones inside command
 substitutions, ``bash -c`` scripts, ``eval`` and here-documents fed to a
 shell. ``cd`` is followed so that relative paths are judged where they will
-actually be resolved. Anything that cannot be analysed asks.
+actually be resolved; where a ``cd`` may have been skipped, both directories
+are judged. Anything that cannot be analysed asks.
 """
 
 from __future__ import annotations
@@ -12,10 +13,10 @@ from collections import Counter
 from collections.abc import Iterator
 from itertools import groupby
 
+from guard.cwd import Directories
 from guard.downloads import runs_downloaded, written_files
 from guard.invocation import SHELLS, Invocation, resolve
 from guard.model import Context, Verdict, ask, deny, strongest
-from guard.paths import expand
 from guard.rules_exec import DOWNLOADERS, check_exec, is_interpreter
 from guard.rules_files import check_files
 from guard.rules_git import check_git
@@ -33,36 +34,43 @@ def decide(command: str, ctx: Context) -> Verdict:
         return ask(f"the command could not be analysed safely ({exc})")
 
 
-def _evaluate(commands: list[Command], ctx: Context, depth: int) -> Verdict:
+def _evaluate(commands: list[Command], ctx: Context, depth: int, downloaded: set[str] | None = None) -> Verdict:
+    """Judge ``commands``; ``downloaded`` collects files fetched anywhere in the whole command string."""
     if depth > MAX_DEPTH:
         return ask("nested shell commands are too deep to analyse")
 
-    verdicts = [_pipelines(commands, ctx, depth)]
-    downloaded: set[str] = set()
+    downloaded = set() if downloaded is None else downloaded
+    verdicts = [_pipelines(commands, ctx, depth, downloaded)]
     sizes = Counter(command.pipeline for command in commands)
-    outer, group = ctx, 0
+    directories = Directories(ctx)
     for command in commands:
-        if command.subshell != group:  # entering or leaving a ( ... ) group: its cd does not leak
-            ctx, group = outer, command.subshell
-        if command.inner:
-            verdicts.append(_evaluate(command.inner, ctx, depth + 1))
-        if command.heredoc and command.heredoc_expands:
-            verdicts.append(_evaluate(substitutions(command.heredoc, depth), ctx, depth + 1))
+        contexts = directories.enter(command)
         inv = resolve(command.words)
-        if inv is None:
-            continue
+        verdicts += [_judge(command, inv, where, depth, downloaded) for where in contexts]
+        if inv is not None:
+            if runs_downloaded(inv, command.words, downloaded):
+                verdicts.append(deny(f"{inv.name} would run a file downloaded earlier in this command"))
+            downloaded |= written_files(inv, command.words)
 
-        if not (command.background or sizes[command.pipeline] > 1):  # those run in a subshell
-            ctx = _after_cd(inv, ctx)
-            outer = outer if group else ctx
-        verdicts += [check_files(inv, ctx), check_git(inv), check_publish(inv), check_exec(inv)]
-        verdicts += [check_writes(inv, ctx)]
-        verdicts += [_nested_script(inv, ctx, depth), _program_name(inv)]
-        if is_interpreter(inv.name) and _downloads(command.inner):
-            verdicts.append(deny(f"{inv.name} would run code downloaded in a substitution"))
-        if runs_downloaded(inv, command.words, downloaded):
-            verdicts.append(deny(f"{inv.name} would run a file downloaded earlier in this command"))
-        downloaded |= written_files(inv, command.words)
+        subshell = command.background or sizes[command.pipeline] > 1  # a cd there does not last
+        directories.leave(command, inv, isolated=subshell)
+    return strongest(verdicts)
+
+
+def _judge(command: Command, inv: Invocation | None, ctx: Context, depth: int, downloaded: set[str]) -> Verdict:
+    """The checks on one command that depend on the directory it runs in."""
+    verdicts = []
+    if command.inner:
+        verdicts.append(_evaluate(command.inner, ctx, depth + 1, downloaded))
+    if command.heredoc and command.heredoc_expands:
+        verdicts.append(_evaluate(substitutions(command.heredoc, depth), ctx, depth + 1, downloaded))
+    if inv is None:
+        return strongest(verdicts)
+
+    verdicts += [check_files(inv, ctx), check_git(inv), check_publish(inv), check_exec(inv), check_writes(inv, ctx)]
+    verdicts += [_nested_script(inv, ctx, depth, downloaded), _program_name(inv)]
+    if is_interpreter(inv.name) and _downloads(command.inner):
+        verdicts.append(deny(f"{inv.name} would run code downloaded in a substitution"))
     return strongest(verdicts)
 
 
@@ -72,7 +80,7 @@ def _program_name(inv: Invocation) -> Verdict:
     return strongest([])
 
 
-def _pipelines(commands: list[Command], ctx: Context, depth: int) -> Verdict:
+def _pipelines(commands: list[Command], ctx: Context, depth: int, downloaded: set[str]) -> Verdict:
     """Downloads piped into an interpreter, and here-documents fed to a shell."""
     verdicts = []
     for _, group in groupby(commands, key=lambda command: command.pipeline):
@@ -84,15 +92,15 @@ def _pipelines(commands: list[Command], ctx: Context, depth: int) -> Verdict:
 
         if any(name in SHELLS for name in names):
             for body in (c.heredoc for c in members if c.heredoc):
-                verdicts.append(_evaluate(parse(body, depth + 1), ctx, depth + 1))
+                verdicts.append(_evaluate(parse(body, depth + 1), ctx, depth + 1, downloaded))
     return strongest(verdicts)
 
 
-def _nested_script(inv: Invocation, ctx: Context, depth: int) -> Verdict:
+def _nested_script(inv: Invocation, ctx: Context, depth: int, downloaded: set[str]) -> Verdict:
     script = shell_script(inv.name, inv.args, inv.herestring)
     if not script:
         return strongest([])
-    return _evaluate(parse(script, depth + 1), ctx, depth + 1)
+    return _evaluate(parse(script, depth + 1), ctx, depth + 1, downloaded)
 
 
 def _downloads(commands: list[Command]) -> bool:
@@ -107,13 +115,3 @@ def _walk(commands: list[Command]) -> Iterator[Command]:
 
 def _resolve(command: Command) -> Invocation | None:
     return resolve(command.words)
-
-
-def _after_cd(inv: Invocation, ctx: Context) -> Context:
-    """Follow ``cd``/``pushd``; an unknowable destination makes ``cwd`` empty."""
-    if inv.name not in ("cd", "pushd"):
-        return ctx
-    targets = [arg for arg in inv.args if not arg.startswith("-")]
-    if "-" in inv.args:
-        return ctx.with_cwd("")
-    return ctx.with_cwd(expand(targets[0] if targets else "~", ctx) or "")

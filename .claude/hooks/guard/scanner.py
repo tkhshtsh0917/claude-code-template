@@ -35,6 +35,7 @@ class Command:
     heredoc_expands: bool = False  # unquoted delimiter: $(...) in the body runs
     subshell: int = 0  # id of the outermost ( ... ) group it is in, 0 if none
     background: bool = False  # ended by &, so it runs in a subshell
+    link: str = ""  # "&&" or "||" if the command only runs depending on the one before it
 
 
 def parse(text: str, depth: int = 0) -> list[Command]:
@@ -82,6 +83,7 @@ class _Scanner:
         self.pending_expands: list[bool] = []
         self.paren_depth = 0
         self.groups = 0  # ( ... ) groups opened at depth 0 so far
+        self.link = ""  # the && or || that joins the next command to the previous one
 
     def run(self) -> list[Command]:
         while self.pos < len(self.text):
@@ -177,6 +179,7 @@ class _Scanner:
 
     def _newline(self) -> None:
         self._flush(pipe=False)
+        self.link = ""
         self.pos += 1
         if self.pending:
             bodies, self.pos = read_bodies(self.text, self.pos, self.pending)
@@ -203,6 +206,10 @@ class _Scanner:
         # Parentheses do not end a pipeline: in `curl x | (bash)` the shell still reads the download.
         before = len(self.commands)
         self._flush(pipe=op in PIPES or op in "()")
+        if op in ("&&", "||"):
+            self.link = op
+        elif op in (";", ";;", "&"):
+            self.link = ""
         if op == "(":
             self.groups += self.paren_depth == 0
             self.paren_depth += 1
@@ -219,7 +226,7 @@ class _Scanner:
             except ValueError as exc:
                 raise ParseError(str(exc)) from exc
             group = self.groups if self.paren_depth else 0
-            self.commands.append(Command(words, self.pipeline, self.inner, subshell=group))
+            self.commands.append(Command(words, self.pipeline, self.inner, subshell=group, link=self.link))
 
         self.buf, self.inner = [], []
         if not pipe:

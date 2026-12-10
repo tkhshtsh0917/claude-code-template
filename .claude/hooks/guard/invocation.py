@@ -82,6 +82,8 @@ def resolve(words: list[str]) -> Invocation | None:
         else:
             env = _env_names(original, words)
             return Invocation(head, tuple(words[1:]), via_xargs, herestring, env, redirects)
+    if redirects:  # `> file` alone still creates or empties the file
+        return Invocation("", (), via_xargs, herestring, _env_names(original, []), redirects)
     return None
 
 

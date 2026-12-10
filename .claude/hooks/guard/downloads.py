@@ -8,14 +8,10 @@ is what limits that case.
 from __future__ import annotations
 
 import posixpath
-import re
 from collections.abc import Iterable
 
 from guard.invocation import Invocation
 from guard.rules_exec import DOWNLOADERS, is_interpreter
-
-_OUTPUT_OPTIONS = frozenset(["-o", "--output", "-O", "--output-document"])
-_CLUSTER_OUTPUT = re.compile(r"^-[A-Za-z]+[oO]$")
 
 
 def written_files(inv: Invocation, words: list[str]) -> set[str]:
@@ -25,17 +21,23 @@ def written_files(inv: Invocation, words: list[str]) -> set[str]:
 
     names: set[str] = set()
     args = list(inv.args)
+    remote_name = inv.name == "wget" or "--remote-name" in args or "--remote-name-all" in args
     for i, arg in enumerate(args):
         following = args[i + 1] if i + 1 < len(args) else ""
-        if arg in _OUTPUT_OPTIONS or _CLUSTER_OUTPUT.match(arg):
-            names.add(following)  # -o f, --output f, or a cluster ending in it such as -fsSLo f
+        if arg in ("--output", "--output-document"):
+            names.add(following)
         elif arg.startswith(("--output=", "--output-document=")):
             names.add(arg.split("=", 1)[1])
-        elif arg.startswith(("-o", "-O")) and len(arg) > 2:
-            names.add(arg[2:])  # -ofile
+        elif arg.startswith("-") and not arg.startswith("--"):
+            # curl's -O takes no value and saves under the URL's name; elsewhere -O names the file.
+            letter = "o" if inv.name == "curl" or "o" in arg else "O"
+            before, found, attached = arg[1:].partition(letter)
+            remote_name = remote_name or (inv.name == "curl" and "O" in before + ("" if found else attached))
+            if found:
+                names.add(attached or following)  # -o f, -ofile, or a cluster such as -fsSLo f
     urls = [arg.split("?", 1)[0].rstrip("/") for arg in args if "://" in arg]
-    if inv.name == "wget" or "--remote-name" in args or "--remote-name-all" in args:
-        names.update(urls)  # these save under the URL's file name
+    if remote_name:
+        names.update(urls)  # saved under the URL's file name
     for i, word in enumerate(words[:-1]):
         if word in (">", ">>", ">|"):
             names.add(words[i + 1])
