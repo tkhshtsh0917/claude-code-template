@@ -1,0 +1,76 @@
+"""The user-settings merge must only add, never drop or overwrite."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from install_user import TEMPLATE, merge  # noqa: E402
+
+SCRIPT = Path(__file__).resolve().parents[1] / "install_user.py"
+
+
+class MergeTest(unittest.TestCase):
+    def test_adds_missing_keys_and_list_items(self) -> None:
+        notes: list[str] = []
+        current = {"permissions": {"deny": ["Read(a)"]}, "model": "opus"}
+        template = {"permissions": {"deny": ["Read(a)", "Read(b)"], "ask": ["Bash(x)"]}}
+        merged = merge(current, template, "", notes)
+
+        self.assertEqual(merged["permissions"]["deny"], ["Read(a)", "Read(b)"])
+        self.assertEqual(merged["permissions"]["ask"], ["Bash(x)"])
+        self.assertEqual(merged["model"], "opus")
+        self.assertEqual(len(notes), 2)
+
+    def test_existing_values_win_and_are_reported(self) -> None:
+        notes: list[str] = []
+        merged = merge({"cleanupPeriodDays": 60}, {"cleanupPeriodDays": 14}, "", notes)
+        self.assertEqual(merged, {"cleanupPeriodDays": 60})
+        self.assertIn("keep cleanupPeriodDays = 60", notes[0])
+
+    def test_merge_is_idempotent(self) -> None:
+        template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+        once = merge({}, template, "", [])
+        notes: list[str] = []
+        self.assertEqual(merge(once, template, "", notes), once)
+        self.assertEqual(notes, [])
+
+
+class ScriptTest(unittest.TestCase):
+    def run_script(self, target: Path, *extra: str) -> subprocess.CompletedProcess:
+        command = [sys.executable, "-I", str(SCRIPT), "--target", str(target), *extra]
+        return subprocess.run(command, capture_output=True, text=True, timeout=30)
+
+    def test_dry_run_does_not_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "settings.json"
+            self.assertEqual(self.run_script(target).returncode, 0)
+            self.assertFalse(target.exists())
+
+    def test_write_keeps_a_backup_and_user_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "settings.json"
+            target.write_text(json.dumps({"cleanupPeriodDays": 60, "theme": "dark"}))
+            self.assertEqual(self.run_script(target, "--write").returncode, 0)
+
+            merged = json.loads(target.read_text())
+            self.assertEqual((merged["cleanupPeriodDays"], merged["theme"]), (60, "dark"))
+            self.assertTrue(merged["sandbox"]["enabled"])
+            self.assertEqual(len(list(Path(tmp).glob("settings.json.bak-*"))), 1)
+
+    def test_invalid_json_is_not_touched(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "settings.json"
+            target.write_text("{broken")
+            self.assertNotEqual(self.run_script(target, "--write").returncode, 0)
+            self.assertEqual(target.read_text(), "{broken")
+
+
+if __name__ == "__main__":
+    unittest.main()
