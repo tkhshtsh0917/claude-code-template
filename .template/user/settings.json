@@ -22,6 +22,8 @@
       "Read(~/.modal.toml)",
       "Read(~/.runpod/**)",
       "Read(~/.kaggle/**)",
+      "Read(**/.obsidian/**)",
+      "Edit(**/.obsidian/**)",
       "Read(//proc/*/environ)"
     ],
     "ask": [
