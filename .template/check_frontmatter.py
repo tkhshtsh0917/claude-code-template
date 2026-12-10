@@ -1,0 +1,92 @@
+"""Check the front matter of skills and agents before they ship.
+
+Claude Code silently ignores keys it does not know, so a misspelled key (for
+example ``disallowed-tools`` in an agent, where the key is ``disallowedTools``)
+would quietly change what a skill or agent may do. This check fails on unknown
+keys, on names that do not match their folder or file, on descriptions that
+are missing or longer than the portable limit of 1,024 characters, and on
+agents without an explicit ``tools`` list (an agent without one gets every tool).
+
+Usage: python3 -I .template/check_frontmatter.py <dir> [<dir> ...]
+Each <dir> may contain skills/<name>/SKILL.md and agents/<name>.md.
+"""
+
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+SKILL_KEYS = {
+    "name", "description", "when_to_use", "argument-hint", "arguments", "disable-model-invocation",
+    "user-invocable", "allowed-tools", "disallowed-tools", "model", "effort", "context", "agent",
+    "background", "hooks", "paths", "shell", "metadata", "license", "compatibility",
+}  # fmt: skip
+AGENT_KEYS = {
+    "name", "description", "tools", "disallowedTools", "model", "permissionMode", "maxTurns",
+    "autoCompactWindow", "skills", "mcpServers", "hooks", "memory", "background", "omitClaudeMd",
+    "effort", "isolation", "color", "initialPrompt", "experimental",
+}  # fmt: skip
+_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
+_TOP_KEY = re.compile(r"^([A-Za-z_][\w-]*):(.*)$")
+
+
+def front_matter(text: str) -> dict[str, str] | None:
+    """Top-level keys and their values (folded blocks joined), or None without front matter."""
+    if not text.startswith("---\n") or "\n---\n" not in text:
+        return None
+    lines = text[4 : text.index("\n---\n")].splitlines()
+    values: dict[str, str] = {}
+    key = ""
+    for line in lines:
+        match = _TOP_KEY.match(line)
+        if match:
+            key = match.group(1)
+            value = match.group(2).strip()
+            values[key] = "" if value in (">", ">-", "|", "|-") else value
+        elif key == "description" and line.startswith((" ", "\t")):
+            values[key] = (values[key] + " " + line.strip()).strip()
+    return values
+
+
+def check_file(path: Path, expected_name: str, allowed: set[str], agent: bool) -> list[str]:
+    """Problems in one SKILL.md or agent file."""
+    meta = front_matter(path.read_text(encoding="utf-8"))
+    if meta is None:
+        return [f"{path}: no front matter"]
+
+    problems = [f"{path}: unknown key {key!r}" for key in sorted(set(meta) - allowed)]
+    name = meta.get("name", "").strip("\"'")
+    if name != expected_name or not _NAME.fullmatch(name) or len(name) > 64:
+        problems.append(f"{path}: name must be {expected_name!r} in lower-case words joined by hyphens")
+    if "claude" in name or "anthropic" in name:
+        problems.append(f"{path}: name must not contain 'claude' or 'anthropic'")
+    description = meta.get("description", "").strip("\"'")
+    if not description or len(description) > 1024:
+        problems.append(f"{path}: description must have 1 to 1,024 characters (has {len(description)})")
+    if agent and not meta.get("tools"):
+        problems.append(f"{path}: agents must list their tools explicitly")
+    return problems
+
+
+def check_dir(root: Path) -> list[str]:
+    """Problems in every skill and agent under ``root``."""
+    problems = []
+    for skill in sorted(root.glob("skills/*/SKILL.md")):
+        problems += check_file(skill, skill.parent.name, SKILL_KEYS, agent=False)
+    for agent in sorted(root.glob("agents/*.md")):
+        problems += check_file(agent, agent.stem, AGENT_KEYS, agent=True)
+    return problems
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    problems = [p for root in sys.argv[1:] for p in check_dir(Path(root))]
+    print("\n".join(problems) if problems else "front matter ok")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

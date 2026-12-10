@@ -1,0 +1,51 @@
+"""The front matter check must catch keys Claude Code would silently ignore."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from check_frontmatter import check_dir  # noqa: E402
+
+from tests.support import CLAUDE_DIR, USER_DIR  # noqa: E402
+
+GOOD_AGENT = "---\nname: reviewer\ndescription: Reviews code.\ntools: Read, Grep\n---\nBody\n"
+GOOD_SKILL = "---\nname: demo\ndescription: >\n  Does a demo\n  in two lines.\nhooks:\n  Stop:\n    - x\n---\nBody\n"
+
+
+class CheckTest(unittest.TestCase):
+    def check(self, files: dict[str, str]) -> list[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in files.items():
+                path = Path(tmp) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            return check_dir(Path(tmp))
+
+    def test_valid_files_pass(self) -> None:
+        self.assertEqual(self.check({"agents/reviewer.md": GOOD_AGENT, "skills/demo/SKILL.md": GOOD_SKILL}), [])
+
+    def test_skill_spelling_in_an_agent_is_caught(self) -> None:
+        agent = GOOD_AGENT.replace("tools: Read, Grep", "tools: Read\ndisallowed-tools: Bash")
+        self.assertIn("unknown key 'disallowed-tools'", " ".join(self.check({"agents/reviewer.md": agent})))
+
+    def test_agent_without_tools_and_wrong_name_are_caught(self) -> None:
+        agent = GOOD_AGENT.replace("tools: Read, Grep\n", "").replace("name: reviewer", "name: Reviewer")
+        problems = " ".join(self.check({"agents/reviewer.md": agent}))
+        self.assertIn("list their tools", problems)
+        self.assertIn("name must be 'reviewer'", problems)
+
+    def test_long_description_is_caught(self) -> None:
+        skill = GOOD_SKILL.replace("Does a demo", "x" * 1100)
+        self.assertIn("1,024", " ".join(self.check({"skills/demo/SKILL.md": skill})))
+
+    def test_the_template_itself_passes(self) -> None:
+        self.assertEqual(check_dir(CLAUDE_DIR) + check_dir(USER_DIR), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
