@@ -43,6 +43,14 @@ class CheckTest(unittest.TestCase):
         skill = GOOD_SKILL.replace("Does a demo", "x" * 1100)
         self.assertIn("1,024", " ".join(self.check({"skills/demo/SKILL.md": skill})))
 
+    def test_values_yaml_would_misread_are_caught(self) -> None:
+        skill = GOOD_SKILL.replace("description: >\n  Does a demo\n  in two lines.", "description: Does this: a demo")
+        agent = GOOD_AGENT.replace("Reviews code.", "Reviews code #1 first.")
+        problems = " ".join(self.check({"skills/demo/SKILL.md": skill, "agents/reviewer.md": agent}))
+        self.assertEqual(problems.count("in quotes"), 2)
+        quoted = GOOD_AGENT.replace("Reviews code.", '"Reviews: code #1"')
+        self.assertEqual(self.check({"agents/reviewer.md": quoted}), [])
+
     def test_the_template_itself_passes(self) -> None:
         self.assertEqual(check_dir(CLAUDE_DIR) + check_dir(USER_DIR), [])
 
