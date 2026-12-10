@@ -70,6 +70,8 @@ def _gh_api(args: tuple[str, ...]) -> Verdict:
     for i, arg in enumerate(args):
         if arg in ("-X", "--method") and i + 1 < len(args):
             method = args[i + 1].upper()
+        elif arg.startswith("-X") and len(arg) > 2:
+            method = arg[2:].upper()  # -XPOST
         elif arg.startswith("--method="):
             method = arg.split("=", 1)[1].upper()
         elif arg in ("-f", "-F", "--field", "--raw-field", "--input"):

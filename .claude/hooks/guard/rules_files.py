@@ -20,6 +20,11 @@ def check_files(inv: Invocation, ctx: Context) -> Verdict:
         return _rm(inv, ctx)
     if inv.name == "find":
         return _find(inv, ctx)
+    if inv.name == "mv":  # moving a path away removes it from where it was
+        sources = [a for a in inv.args if not a.startswith("-")][:-1]
+        return strongest(judge_delete(source, ctx) for source in sources)
+    if inv.name == "rsync" and any(a.startswith(("--delete", "--del", "--remove-source-files")) for a in inv.args):
+        return _rsync_delete(inv, ctx)
     if inv.name.startswith("mkfs") or inv.name == "wipefs":
         return deny(f"{inv.name} formats a disk")
     if inv.name == "diskutil" and any(a.lower().startswith(_DISKUTIL_WIPE) for a in inv.args):
@@ -51,6 +56,18 @@ def _rm_arguments(args: tuple[str, ...]) -> tuple[bool, list[str]]:
         else:
             recursive = recursive or bool(set(arg[1:]) & {"r", "R"})
     return recursive, targets
+
+
+def _rsync_delete(inv: Invocation, ctx: Context) -> Verdict:
+    """rsync --delete removes files under the destination; --remove-source-files under the sources."""
+    paths = [a for a in inv.args if not a.startswith("-")]
+    if len(paths) < 2:
+        return ask("rsync with deletion and no clear source and destination")
+    remote = [p for p in paths if ":" in p.split("/", 1)[0]]
+    if remote:
+        return ask(f"rsync deletes files on {remote[0]!r}")
+    checked = paths if "--remove-source-files" in inv.args else paths[-1:]
+    return strongest(judge_delete(path, ctx) for path in checked)
 
 
 def _find(inv: Invocation, ctx: Context) -> Verdict:

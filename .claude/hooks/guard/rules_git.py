@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from typing import Callable
 
+from guard.git_options import BUILTINS, PUSH_LONG, ambiguous, expand_long, runs_commands
+from guard.git_options import EXEC_ENV as _EXEC_ENV
 from guard.invocation import Invocation
 from guard.model import ALLOWED, Verdict, ask, deny
 
 _GLOBAL_WITH_ARG = frozenset("-C -c --git-dir --work-tree --namespace --super-prefix --config-env".split())
-_EXEC_CONFIG = ("core.hookspath", "core.fsmonitor", "core.sshcommand", "core.pager", "core.editor")
 _PUSH_DESTRUCTIVE = frozenset("--force -f --mirror --delete -d --prune".split())
 # Environment variables that make pre-commit skip or ignore its hooks.
 _HOOK_SKIP_ENV = frozenset(["SKIP", "PRE_COMMIT_ALLOW_NO_CONFIG"])
@@ -23,10 +24,14 @@ def check_git(inv: Invocation) -> Verdict:
     if inv.name != "git":
         return ALLOWED
     config, sub, args = _split(inv.args)
-    if any(key.lower().startswith(_EXEC_CONFIG) for key in config):
-        return ask("git -c sets an option that runs arbitrary commands")
+    if any(runs_commands(key) for key in config):
+        return ask("git -c sets an option that can run other programs or redefine commands")
+    if set(inv.env_names) & _EXEC_ENV or any(name.startswith("GIT_CONFIG_") for name in inv.env_names):
+        return ask("environment variables configure git to run other programs")
     if sub in ("commit", "push", "merge") and _skips_hooks(sub, args, inv.env_names):
         return ask(f"git {sub} would skip the repository's pre-commit checks")
+    if sub and sub not in BUILTINS:
+        return ask(f"git {sub} is an alias or an external command, so what it runs cannot be checked")
 
     rule = _RULES.get(sub)
     return rule(args) if rule else ALLOWED
@@ -39,6 +44,8 @@ def _split(args: tuple[str, ...]) -> tuple[set[str], str, tuple[str, ...]]:
     while i < len(args) and args[i].startswith("-"):
         if args[i] in ("-c", "--config-env") and i + 1 < len(args):
             config.add(args[i + 1].split("=", 1)[0])
+        elif args[i].startswith(("--config-env=", "-c")) and args[i] != "-c":
+            config.add(args[i].split("=", 2)[1] if args[i].startswith("--") else args[i][2:].split("=", 1)[0])
         i += 2 if args[i] in _GLOBAL_WITH_ARG else 1
     if i >= len(args):
         return config, "", ()
@@ -62,10 +69,12 @@ def _skips_hooks(sub: str, args: tuple[str, ...], env_names: tuple[str, ...]) ->
 
 
 def _push(args: tuple[str, ...]) -> Verdict:
-    flags = _flags(args)
+    flags = {expand_long(flag, PUSH_LONG) for flag in _flags(args)}  # --mirr means --mirror
     refspecs = [arg for arg in args if not arg.startswith("-")][1:]
     if flags & _PUSH_DESTRUCTIVE or any(ref.startswith(("+", ":")) for ref in refspecs):
         return deny("force push, mirror push or remote branch deletion rewrites shared history")
+    if any(ambiguous(flag, PUSH_LONG, _PUSH_DESTRUCTIVE) for flag in flags):
+        return ask("an abbreviated git push option could mean --force, --mirror, --delete or --prune")
     if flags & {"--force-with-lease", "--force-if-includes"}:
         return ask("git push --force-with-lease still rewrites remote history")
     return ask("git push publishes commits; confirm the remote and branch")
@@ -85,7 +94,17 @@ def _clean(args: tuple[str, ...]) -> Verdict:
 def _checkout(args: tuple[str, ...]) -> Verdict:
     if "--" in args or "." in args or _flags(args) & {"-f", "--force"}:
         return ask("git checkout of paths or with --force discards local changes")
+    values = {i + 1 for i, arg in enumerate(args) if arg in ("-b", "-B", "--orphan")}  # new branch names
+    names = [arg for i, arg in enumerate(args) if not arg.startswith("-") and i not in values]
+    # A branch takes one name; more names, or a name that looks like a file, are paths to overwrite.
+    if len(names) > 1 or any(_looks_like_file(name) for name in names):
+        return ask("git checkout of paths discards local changes to them")
     return ALLOWED
+
+
+def _looks_like_file(name: str) -> bool:
+    base = name.rsplit("/", 1)[-1]
+    return name.startswith(("./", "../")) or ("." in base.strip(".") and not base[:1].isdigit())
 
 
 def _restore(args: tuple[str, ...]) -> Verdict:
@@ -115,8 +134,10 @@ def _config(args: tuple[str, ...]) -> Verdict:
         return ALLOWED
     if flags & {"--global", "--system"}:
         return ask("git config --global/--system changes settings outside this repository")
-    keys = [arg.lower() for arg in args if not arg.startswith("-")]
-    return ask("git config sets an option that runs commands") if keys[0].startswith(_EXEC_CONFIG) else ALLOWED
+    keys = [arg for arg in args if not arg.startswith("-")]
+    if keys[:1] == ["set"]:  # git config set <key> <value> (git 2.46+)
+        keys = keys[1:]
+    return ask("git config sets an option that can run other programs") if runs_commands(keys[0]) else ALLOWED
 
 
 def _stash(args: tuple[str, ...]) -> Verdict:

@@ -13,7 +13,7 @@ from __future__ import annotations
 import posixpath
 import re
 
-from guard.model import ALLOWED, Context, Verdict, ask, deny
+from guard.model import ALLOWED, Context, Verdict, ask, deny, strongest
 from guard.scanner import PLACEHOLDER
 
 # ${NAME}, ${NAME:-default} and other modifiers, or $NAME.
@@ -21,18 +21,52 @@ _LEADING_VAR = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}|([A-Za-z_][A
 _ANY_VAR = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$'[^']*'|" + PLACEHOLDER)
 TEMP_VARS = frozenset(["TMPDIR", "TMP", "TEMP"])
 GLOB = re.compile(r"[*?\[]")
+_BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")  # an innermost {a,b} list
+_RANGE = re.compile(r"\{[^{},]*\.\.[^{},]*\}")  # {1..9}
+_MAX_BRACES = 8
 
 
 def judge_delete(raw: str, ctx: Context) -> Verdict:
     """Classify deleting ``raw`` (a target as written on the command line)."""
+    alternatives = brace_expand(raw)
+    if alternatives is None:
+        return ask(f"cannot verify what the brace expression {raw!r} expands to")
+    if alternatives != [raw]:
+        return strongest(judge_delete(alternative, ctx) for alternative in alternatives)
+
     path = expand(raw, ctx)
     if path is None:
         return _unknown_variable(raw)
 
-    base, whole_contents = path, False
-    if GLOB.search(posixpath.basename(path)):
-        base, whole_contents = posixpath.dirname(path) or "/", True
-    return _judge_resolved(base, whole_contents, raw, ctx)
+    parts = path.split("/")
+    first_glob = next((i for i, part in enumerate(parts) if GLOB.search(part)), None)
+    if first_glob is None:
+        return _judge_resolved(path, False, raw, ctx)
+    # A glob anywhere in the path can match the whole directory above it.
+    base = "/".join(parts[:first_glob]) or "/"
+    return _judge_resolved(base, True, raw, ctx)
+
+
+def brace_expand(raw: str) -> list[str] | None:
+    """Expand ``{a,b}`` lists as the shell does; ``None`` for ranges or too many words.
+
+    Quoting is already removed when this runs, so a quoted brace is expanded
+    too; that can only make the verdict stricter.
+    """
+    words = [raw]
+    for _ in range(_MAX_BRACES):
+        expanded: list[str] = []
+        for word in words:
+            match = _BRACE.search(word)
+            if not match:
+                expanded.append(word)
+                continue
+            head, tail = word[: match.start()], word[match.end() :]
+            expanded += [head + choice + tail for choice in match.group(1).split(",")]
+        if expanded == words:
+            return None if _RANGE.search(raw) else words
+        words = expanded
+    return None
 
 
 def expand(raw: str, ctx: Context) -> str | None:

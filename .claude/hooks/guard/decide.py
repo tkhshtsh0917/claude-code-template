@@ -8,18 +8,21 @@ actually be resolved. Anything that cannot be analysed asks.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterator
 from itertools import groupby
 
 from guard.downloads import runs_downloaded, written_files
-from guard.invocation import SHELLS, Invocation, resolve, shell_script
+from guard.invocation import SHELLS, Invocation, resolve
 from guard.model import Context, Verdict, ask, deny, strongest
 from guard.paths import expand
 from guard.rules_exec import DOWNLOADERS, check_exec, is_interpreter
 from guard.rules_files import check_files
 from guard.rules_git import check_git
 from guard.rules_publish import check_publish
-from guard.scanner import MAX_DEPTH, PLACEHOLDER, Command, parse
+from guard.rules_writes import check_writes
+from guard.scanner import MAX_DEPTH, PLACEHOLDER, Command, parse, substitutions
+from guard.scripts import shell_script
 
 
 def decide(command: str, ctx: Context) -> Verdict:
@@ -36,15 +39,24 @@ def _evaluate(commands: list[Command], ctx: Context, depth: int) -> Verdict:
 
     verdicts = [_pipelines(commands, ctx, depth)]
     downloaded: set[str] = set()
+    sizes = Counter(command.pipeline for command in commands)
+    outer, group = ctx, 0
     for command in commands:
+        if command.subshell != group:  # entering or leaving a ( ... ) group: its cd does not leak
+            ctx, group = outer, command.subshell
         if command.inner:
             verdicts.append(_evaluate(command.inner, ctx, depth + 1))
+        if command.heredoc and command.heredoc_expands:
+            verdicts.append(_evaluate(substitutions(command.heredoc, depth), ctx, depth + 1))
         inv = resolve(command.words)
         if inv is None:
             continue
 
-        ctx = _after_cd(inv, ctx)
+        if not (command.background or sizes[command.pipeline] > 1):  # those run in a subshell
+            ctx = _after_cd(inv, ctx)
+            outer = outer if group else ctx
         verdicts += [check_files(inv, ctx), check_git(inv), check_publish(inv), check_exec(inv)]
+        verdicts += [check_writes(inv, ctx)]
         verdicts += [_nested_script(inv, ctx, depth), _program_name(inv)]
         if is_interpreter(inv.name) and _downloads(command.inner):
             verdicts.append(deny(f"{inv.name} would run code downloaded in a substitution"))
@@ -77,7 +89,7 @@ def _pipelines(commands: list[Command], ctx: Context, depth: int) -> Verdict:
 
 
 def _nested_script(inv: Invocation, ctx: Context, depth: int) -> Verdict:
-    script = shell_script(inv)
+    script = shell_script(inv.name, inv.args, inv.herestring)
     if not script:
         return strongest([])
     return _evaluate(parse(script, depth + 1), ctx, depth + 1)

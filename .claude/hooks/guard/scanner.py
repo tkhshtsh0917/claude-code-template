@@ -32,6 +32,9 @@ class Command:
     pipeline: int
     inner: list[Command] = field(default_factory=list)
     heredoc: str = ""
+    heredoc_expands: bool = False  # unquoted delimiter: $(...) in the body runs
+    subshell: int = 0  # id of the outermost ( ... ) group it is in, 0 if none
+    background: bool = False  # ended by &, so it runs in a subshell
 
 
 def parse(text: str, depth: int = 0) -> list[Command]:
@@ -39,6 +42,31 @@ def parse(text: str, depth: int = 0) -> list[Command]:
     if depth > MAX_DEPTH:
         raise ParseError("command nesting is too deep")
     return _Scanner(text, depth).run()
+
+
+def substitutions(body: str, depth: int) -> list[Command]:
+    """The commands in ``$(...)`` and backquotes of an expanded here-document body.
+
+    In such a body quotes are ordinary characters; only a backslash escapes.
+    """
+    found: list[Command] = []
+    i = 0
+    while i < len(body):
+        if body[i] == "\\":
+            i += 2
+        elif body.startswith("$(", i):
+            close = find_close(body, i + 2)
+            found += parse(body[i + 2 : close], depth + 1)
+            i = close + 1
+        elif body[i] == "`":
+            end = body.find("`", i + 1)
+            if end < 0:
+                raise ParseError("unterminated backquote in a here-document")
+            found += parse(body[i + 1 : end], depth + 1)
+            i = end + 1
+        else:
+            i += 1
+    return found
 
 
 class _Scanner:
@@ -51,6 +79,9 @@ class _Scanner:
         self.commands: list[Command] = []
         self.pipeline = 0
         self.pending: list[tuple[str, bool, int]] = []
+        self.pending_expands: list[bool] = []
+        self.paren_depth = 0
+        self.groups = 0  # ( ... ) groups opened at depth 0 so far
 
     def run(self) -> list[Command]:
         while self.pos < len(self.text):
@@ -136,10 +167,12 @@ class _Scanner:
         self.pos = end + 1
 
     def _heredoc_marker(self) -> None:
+        start = self.pos
         delimiter, strip_tabs, self.pos = read_marker(self.text, self.pos)
         if not delimiter:
             raise ParseError("here-document without a delimiter")
         self.pending.append((delimiter, strip_tabs, len(self.commands)))
+        self.pending_expands.append(not any(c in self.text[start : self.pos] for c in "'\"\\"))
         self.buf.append(" ")
 
     def _newline(self) -> None:
@@ -147,23 +180,36 @@ class _Scanner:
         self.pos += 1
         if self.pending:
             bodies, self.pos = read_bodies(self.text, self.pos, self.pending)
-            for owner, body in bodies:
+            for (owner, body), expands in zip(bodies, self.pending_expands):
                 if owner >= len(self.commands):
                     raise ParseError("here-document without a command")
                 self.commands[owner].heredoc += body
-            self.pending = []
+                self.commands[owner].heredoc_expands |= expands
+            self.pending, self.pending_expands = [], []
 
     def _operator_or_char(self) -> None:
         text, pos = self.text, self.pos
         redirect = pos > 0 and text[pos - 1] in "<>"
         for op in OPERATORS:
             if text.startswith(op, pos) and not (redirect or is_redirect_amp(text, pos)):
-                self._flush(pipe=op in PIPES)
+                self._operator(op)
                 self.pos += len(op)
                 return
 
         self.buf.append(text[pos])
         self.pos += 1
+
+    def _operator(self, op: str) -> None:
+        # Parentheses do not end a pipeline: in `curl x | (bash)` the shell still reads the download.
+        before = len(self.commands)
+        self._flush(pipe=op in PIPES or op in "()")
+        if op == "(":
+            self.groups += self.paren_depth == 0
+            self.paren_depth += 1
+        elif op == ")":
+            self.paren_depth = max(0, self.paren_depth - 1)
+        elif op == "&" and len(self.commands) > before:
+            self.commands[-1].background = True
 
     def _flush(self, pipe: bool) -> None:
         raw = "".join(self.buf).strip()
@@ -172,7 +218,8 @@ class _Scanner:
                 words = shlex.split(raw, posix=True)
             except ValueError as exc:
                 raise ParseError(str(exc)) from exc
-            self.commands.append(Command(words, self.pipeline, self.inner))
+            group = self.groups if self.paren_depth else 0
+            self.commands.append(Command(words, self.pipeline, self.inner, subshell=group))
 
         self.buf, self.inner = [], []
         if not pipe:

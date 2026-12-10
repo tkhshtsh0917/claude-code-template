@@ -3,7 +3,8 @@
 Leading keywords, variable assignments, redirections and wrapper programs
 such as ``sudo``, ``env``, ``timeout`` and ``xargs`` are removed, and the
 program name is reduced to its basename, so ``sudo /bin/rm -rf x`` and
-``rm -rf x`` look the same to the rules.
+``rm -rf x`` look the same to the rules. Output redirection targets are kept
+so that writes to protected files can be checked.
 """
 
 from __future__ import annotations
@@ -12,14 +13,18 @@ import os
 import re
 from dataclasses import dataclass
 
-KEYWORDS = frozenset("! { } then do else elif if while until time fi done esac".split())
-SHELLS = frozenset("sh bash zsh dash ksh mksh fish".split())
+from guard.scripts import ENV_VALUE_OPTIONS, SHELLS, wrapped_script
+
+__all__ = ["SHELLS", "WRAPPERS", "Invocation", "resolve"]
+
+# ``time`` is a wrapper below, not a keyword, so that ``time -p`` is skipped too.
+KEYWORDS = frozenset("! { } then do else elif if while until fi done esac".split())
 
 # Wrapper programs and the options of each that take a separate argument.
 WRAPPERS: dict[str, frozenset[str]] = {
     "sudo": frozenset("-u -g -h -p -C -U -r -t -D -R -T".split()),
     "doas": frozenset("-u -C".split()),
-    "env": frozenset("-u -C --unset --chdir".split()),
+    "env": ENV_VALUE_OPTIONS,
     "command": frozenset(),
     "builtin": frozenset(),
     "exec": frozenset(["-a"]),
@@ -31,12 +36,21 @@ WRAPPERS: dict[str, frozenset[str]] = {
     "stdbuf": frozenset("-i -o -e".split()),
     "caffeinate": frozenset("-t -w".split()),
     "xargs": frozenset("-I -L -n -P -s -d -E -a".split()),
+    "parallel": frozenset("-j -S --jobs --sshlogin --delay --timeout".split()),
     "busybox": frozenset(),
     "toybox": frozenset(),
+    "setsid": frozenset(),
+    "watch": frozenset("-n --interval".split()),
+    "flock": frozenset("-w -E --timeout --conflict-exit-code".split()),
 }
+# Wrappers whose first argument after the options is not the program (a duration, a lock file).
+_LEADING_VALUE = frozenset(["timeout", "flock"])
+# Wrappers that build command lines from their input, which cannot be checked in advance.
+_FROM_INPUT = frozenset(["xargs", "parallel"])
 
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_REDIRECT = re.compile(r"^(?:\d*|&)(?:>>|>\||>&|<&|<>|&>>|&>|>|<)(.*)$")
+_REDIRECT = re.compile(r"^(?:\d*|&)(>>|>\||>&|<&|<>|&>>|&>|>|<)(.*)$")
+_WRITING = frozenset([">>", ">|", ">&", "<>", "&>>", "&>", ">"])
 
 
 @dataclass(frozen=True)
@@ -48,24 +62,32 @@ class Invocation:
     via_xargs: bool = False
     herestring: str = ""
     env_names: tuple[str, ...] = ()  # variables assigned for this command, e.g. SKIP=...
+    redirects: tuple[str, ...] = ()  # files the command's output redirections write to
 
 
 def resolve(words: list[str]) -> Invocation | None:
     """Return the effective invocation, or ``None`` for a non-command."""
-    original, herestring = _strip_redirections(words)
+    original, herestring, redirects = _strip_redirections(words)
     words, via_xargs = original, False
     while words:
         head = os.path.basename(words[0])
         if words[0] in KEYWORDS or _ASSIGNMENT.match(words[0]):
             words = words[1:]
+        elif head in WRAPPERS and (script := wrapped_script(head, words[1:])) is not None:
+            env = _env_names(original, words)  # env -S '...' or flock -c '...'
+            return Invocation("sh", ("-c", script), via_xargs, herestring, env, redirects)
         elif head in WRAPPERS:
-            via_xargs = via_xargs or head == "xargs"
+            via_xargs = via_xargs or head in _FROM_INPUT
             words = _skip_wrapper(head, words[1:])
         else:
-            prefix = original[: len(original) - len(words)]
-            env_names = tuple(word.split("=", 1)[0] for word in prefix if _ASSIGNMENT.match(word))
-            return Invocation(head, tuple(words[1:]), via_xargs, herestring, env_names)
+            env = _env_names(original, words)
+            return Invocation(head, tuple(words[1:]), via_xargs, herestring, env, redirects)
     return None
+
+
+def _env_names(original: list[str], words: list[str]) -> tuple[str, ...]:
+    prefix = original[: len(original) - len(words)]
+    return tuple(word.split("=", 1)[0] for word in prefix if _ASSIGNMENT.match(word))
 
 
 def _skip_wrapper(name: str, rest: list[str]) -> list[str]:
@@ -77,14 +99,16 @@ def _skip_wrapper(name: str, rest: list[str]) -> list[str]:
             break
         i += 2 if rest[i] in takes_arg else 1
 
-    if name == "timeout" and i < len(rest):
-        i += 1  # the duration
+    if name in _LEADING_VALUE and i < len(rest):
+        i += 1  # the duration of timeout, the lock file of flock
     return rest[i:]
 
 
-def _strip_redirections(words: list[str]) -> tuple[list[str], str]:
+def _strip_redirections(words: list[str]) -> tuple[list[str], str, tuple[str, ...]]:
+    """Return the words without redirections, the here-string, and the files written to."""
     kept: list[str] = []
     herestring = ""
+    writes: list[str] = []
     skip_next = False
     for i, word in enumerate(words):
         redirect = _REDIRECT.match(word)
@@ -94,26 +118,11 @@ def _strip_redirections(words: list[str]) -> tuple[list[str], str]:
             herestring = word[3:] or (words[i + 1] if i + 1 < len(words) else "")
             skip_next = word == "<<<"
         elif redirect:
-            skip_next = redirect.group(1) == ""  # the target is the next word
+            operator, target = redirect.group(1), redirect.group(2)
+            skip_next = target == ""  # the target is the next word
+            target = target or (words[i + 1] if i + 1 < len(words) else "")
+            if operator in _WRITING and target and not (target.isdigit() or target == "-"):
+                writes.append(target)  # 2>&1 and >&- duplicate or close descriptors
         else:
             kept.append(word)
-    return kept, herestring
-
-
-def shell_script(inv: Invocation) -> str | None:
-    """The script a shell or ``eval`` will run from its arguments, if any."""
-    if inv.name == "eval":
-        return " ".join(inv.args)
-    if inv.name not in SHELLS:
-        return None
-    if inv.herestring:
-        return inv.herestring
-
-    has_c = False
-    args = list(inv.args)
-    while args and args[0][:1] in "-+" and args[0] not in ("-", "--"):
-        option = args.pop(0)
-        has_c = has_c or (not option.startswith("--") and "c" in option[1:])
-        if option in ("-o", "+o", "--rcfile", "--init-file") and args:
-            args.pop(0)
-    return args[0] if has_c and args else None
+    return kept, herestring, tuple(writes)
