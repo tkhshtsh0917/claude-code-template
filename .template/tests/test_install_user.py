@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -44,14 +45,28 @@ class MergeTest(unittest.TestCase):
 
 class ScriptTest(unittest.TestCase):
     def run_script(self, target: Path, *extra: str) -> subprocess.CompletedProcess:
+        # The temporary folder stands in for the home folder, so no test writes to the real one.
         command = [sys.executable, "-I", str(SCRIPT), "--target", str(target), *extra]
-        return subprocess.run(command, capture_output=True, text=True, timeout=30)
+        env = {**os.environ, "HOME": str(target.parent)}
+        return subprocess.run(command, capture_output=True, text=True, timeout=30, env=env)
 
     def test_dry_run_does_not_write(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "settings.json"
             self.assertEqual(self.run_script(target).returncode, 0)
             self.assertFalse(target.exists())
+            self.assertFalse((Path(tmp) / ".cache").exists())
+
+    def test_sandbox_cache_is_absolute_and_created(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            target = home / "settings.json"
+            self.assertEqual(self.run_script(target, "--write").returncode, 0)
+
+            cache = Path(json.loads(target.read_text())["env"]["UV_CACHE_DIR"])
+            self.assertEqual(cache, home / ".cache" / "claude-sandbox" / "uv")
+            self.assertTrue(cache.is_dir())
+            self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
 
     def test_write_keeps_a_backup_and_user_values(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -6,6 +6,12 @@ template says otherwise (it is reported as a conflict). Skills and agents are
 copied only where no file of that name exists. Nothing is written unless
 ``--write`` is given; then the old settings file is kept as a timestamped backup.
 
+Environment values that start with ``~/`` are written as absolute paths,
+because Claude Code does not expand ``~`` in ``env``. Those under the sandbox
+cache folder (``~/.cache/claude-sandbox``, the one home folder sandboxed
+commands may write to) are created with ``--write``, since the Linux sandbox
+ignores an ``allowWrite`` entry for a path that does not exist yet.
+
 Usage:
     python3 .template/install_user.py            # show what would change
     python3 .template/install_user.py --write    # apply it
@@ -30,6 +36,7 @@ import install_files  # noqa: E402
 USER_DIR = Path(__file__).resolve().parent / "user"
 TEMPLATE = USER_DIR / "settings.json"
 DEFAULT_TARGET = Path.home() / ".claude" / "settings.json"
+SANDBOX_CACHE = "~/.cache/claude-sandbox"
 
 
 def merge(current: Any, template: Any, path: str, notes: list[str]) -> Any:
@@ -53,6 +60,19 @@ def merge(current: Any, template: Any, path: str, notes: list[str]) -> Any:
     if current != template:
         notes.append(f"keep {path} = {json.dumps(current)} (template: {json.dumps(template)})")
     return current
+
+
+def expand_env_paths(template: dict[str, Any]) -> tuple[dict[str, Any], list[Path]]:
+    """Make ``~/`` values in ``env`` absolute; return them with the cache folders to create."""
+    env = dict(template.get("env", {}))
+    folders = []
+    for key, value in env.items():
+        if isinstance(value, str) and value.startswith("~/"):
+            env[key] = str(Path(value).expanduser())
+            if value.startswith(SANDBOX_CACHE + "/"):
+                folders.append(Path(env[key]))
+
+    return {**template, "env": env}, folders
 
 
 def load(path: Path) -> Any:
@@ -95,15 +115,20 @@ def main() -> None:
         sys.exit(f"{args.target} is not valid JSON ({exc}); fix it before merging")
 
     notes: list[str] = []
-    merged = merge(current, load(TEMPLATE), "", notes)
+    template, folders = expand_env_paths(load(TEMPLATE))
+    merged = merge(current, template, "", notes)
+    missing = [folder for folder in folders if not folder.is_dir()]
+    notes += [f"create {folder}" for folder in missing]
     copies = install_files.plan(USER_DIR, args.target.parent, ["skills", "agents"])
     notes += install_files.describe(copies)
     print("\n".join(notes) if notes else "nothing to change")
 
-    changes = merged != current or any(c.action == "add" for c in copies)
+    changes = merged != current or bool(missing) or any(c.action == "add" for c in copies)
     if args.write and changes:
         if merged != current:
             write_atomically(args.target, merged)
+        for folder in missing:
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         install_files.apply(copies)
         print(f"updated: {args.target.parent}")
     elif changes:

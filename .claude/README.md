@@ -53,6 +53,7 @@ This merges the sandbox and credential settings into `~/.claude/settings.json` (
 - `cleanupPeriodDays: 14` makes Claude Code delete session transcripts older than 14 days, including the ones you already have.
 - `sandbox.failIfUnavailable: true` makes Claude Code exit at startup where the sandbox cannot run: native Windows, and Linux without bubblewrap and socat.
 - `sandbox.network.strictAllowlist: true` makes sandboxed commands fail to reach any host that is not in `sandbox.network.allowedDomains`; there is no prompt to allow it once. Before you use another service (Hugging Face, a private package index, a cloud API), add its hosts to that list in `~/.claude/settings.json`.
+- Sandboxed commands can write only to the project, the temp folder and `~/.cache/claude-sandbox`. `UV_CACHE_DIR` points uv there, so uv works in the sandbox with a cache of its own: a sandboxed command cannot change the cache that uv uses in your terminal, and the first runs download packages again. The installer writes this variable as an absolute path (Claude Code does not expand `~` in `env`) and creates the folder. Put other tools' caches under the same folder the same way.
 - `DISABLE_AUTOUPDATER` turns off the built-in updater. Install Claude Code with mise instead (`mise use -g claude@latest`) and update with `mise upgrade`; mise's `minimum_release_age` delays new releases of every tool until they have been public for a while.
 
 ## API keys for the applications you build
