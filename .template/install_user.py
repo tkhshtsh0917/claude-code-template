@@ -75,6 +75,15 @@ def expand_env_paths(template: dict[str, Any]) -> tuple[dict[str, Any], list[Pat
     return {**template, "env": env}, folders
 
 
+def hook_warning(current: dict[str, Any]) -> list[str]:
+    """Point out hooks already in the settings: they run outside the sandbox."""
+    events = sorted(event for event, entries in current.get("hooks", {}).items() if entries)
+    if not events:
+        return []
+    listed = ", ".join(events)
+    return [f"note: existing hooks on {listed} are kept and run outside the sandbox; review them with /hooks"]
+
+
 def load(path: Path) -> Any:
     """Read a JSON file; a missing file counts as an empty object."""
     if not path.exists():
@@ -119,6 +128,7 @@ def main() -> None:
     merged = merge(current, template, "", notes)
     missing = [folder for folder in folders if not folder.is_dir()]
     notes += [f"create {folder}" for folder in missing]
+    notes += hook_warning(current)
     copies = install_files.plan(USER_DIR, args.target.parent, ["skills", "agents"])
     notes += install_files.describe(copies)
     print("\n".join(notes) if notes else "nothing to change")

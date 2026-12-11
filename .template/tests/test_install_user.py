@@ -79,6 +79,14 @@ class ScriptTest(unittest.TestCase):
             self.assertTrue(merged["sandbox"]["enabled"])
             self.assertEqual(len(list(Path(tmp).glob("settings.json.bak-*"))), 1)
 
+    def test_existing_hooks_are_pointed_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "settings.json"
+            hook = {"hooks": [{"type": "command", "command": "true"}]}
+            target.write_text(json.dumps({"hooks": {"Stop": [hook], "PreToolUse": [hook], "SessionEnd": []}}))
+            output = self.run_script(target).stdout
+            self.assertIn("existing hooks on PreToolUse, Stop are kept and run outside the sandbox", output)
+
     def test_invalid_json_is_not_touched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "settings.json"
