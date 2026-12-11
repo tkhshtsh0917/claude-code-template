@@ -9,7 +9,7 @@ and Markdown links to files in the vault count. Hidden folders (.obsidian,
 reached through a symbolic link, which could point into them or out of the vault.
 
 Usage (Python 3.9+, standard library only):
-    python3 -I kb_audit.py <vault> [--require key,key] [--json]
+    python3 -I knowledge_audit.py <vault> [--require key,key] [--json]
 """
 
 from __future__ import annotations

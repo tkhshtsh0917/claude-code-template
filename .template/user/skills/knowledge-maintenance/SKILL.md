@@ -1,9 +1,9 @@
 ---
-name: kb-maintenance
+name: knowledge-maintenance
 description: Audits an Obsidian vault (broken links, orphan notes, ambiguous names, empty notes, front matter) with a read-only script, proposes fixes by category, and applies only the approved ones after a checkpoint. Never deletes notes. Use when asked to clean up, lint or audit the knowledge base.
 argument-hint: "[required front matter keys, comma-separated] [focus]"
 disable-model-invocation: true
-allowed-tools: Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/kb_audit.py" *)
+allowed-tools: Bash(python3 -I "${CLAUDE_SKILL_DIR}/scripts/knowledge_audit.py" *)
 ---
 
 # Knowledge base maintenance
@@ -17,7 +17,7 @@ Never read or edit anything under `.obsidian/`, `.git/` or `.trash/`: plugin set
 ## Steps
 
 1. **Audit.**
-   `python3 -I "${CLAUDE_SKILL_DIR}/scripts/kb_audit.py" . --require <keys>`
+   `python3 -I "${CLAUDE_SKILL_DIR}/scripts/knowledge_audit.py" . --require <keys>`
    Use the keys from the request, or leave out `--require`. Add `--json` if a section is cut off.
 
 2. **Propose a plan** grouped by category, with counts and a few examples each, and wait for the user to approve categories:

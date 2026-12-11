@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_DIR = Path(os.environ.get("TEMPLATE_CLAUDE_DIR") or ROOT / ".claude")
 PAPER_SCRIPTS = CLAUDE_DIR / "skills" / "paper-survey" / "scripts"
 USER_DIR = ROOT / ".template" / "user"
-KB_SCRIPTS = USER_DIR / "skills" / "kb-maintenance" / "scripts"
+KNOWLEDGE_SCRIPTS = USER_DIR / "skills" / "knowledge-maintenance" / "scripts"
 
 
 def importable(directory: Path) -> None:

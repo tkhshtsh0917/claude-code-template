@@ -140,8 +140,8 @@ class InstallUserFilesTest(unittest.TestCase):
             done = subprocess.run([sys.executable, "-I", str(script), "--target", str(target), "--write"],
                                   capture_output=True, text=True, timeout=30)  # fmt: skip
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertTrue((Path(tmp) / "skills/kb-maintenance/SKILL.md").exists())
-            self.assertTrue((Path(tmp) / "skills/kb-maintenance/scripts/kb_audit.py").exists())
+            self.assertTrue((Path(tmp) / "skills/knowledge-maintenance/SKILL.md").exists())
+            self.assertTrue((Path(tmp) / "skills/knowledge-maintenance/scripts/knowledge_audit.py").exists())
 
 
 if __name__ == "__main__":

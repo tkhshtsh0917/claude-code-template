@@ -8,11 +8,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import KB_SCRIPTS, importable
+from tests.support import KNOWLEDGE_SCRIPTS, importable
 
-importable(KB_SCRIPTS)
+importable(KNOWLEDGE_SCRIPTS)
 
-from kb_audit import audit, split_front_matter  # noqa: E402
+from knowledge_audit import audit, split_front_matter  # noqa: E402
 
 NOTES = {
     "index.md": "---\ntags: [home]\n---\nSee [[Alpha]], [[projects/beta|Beta]], ![[diagram.png]] and [[#Top]].\n",
@@ -92,7 +92,7 @@ class AuditTest(unittest.TestCase):
 
     def test_refuses_a_folder_that_is_not_a_vault(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            command = [sys.executable, "-I", str(KB_SCRIPTS / "kb_audit.py"), tmp]
+            command = [sys.executable, "-I", str(KNOWLEDGE_SCRIPTS / "knowledge_audit.py"), tmp]
             done = subprocess.run(command, capture_output=True, text=True, timeout=30)
             self.assertNotEqual(done.returncode, 0)
             self.assertIn("no .obsidian folder", done.stderr)
