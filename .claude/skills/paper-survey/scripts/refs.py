@@ -32,7 +32,13 @@ def cmd_start(args: argparse.Namespace) -> int:
     directory = state_dir(args.project, args.session)
     notes_dir = (args.project / args.notes_dir).resolve()
     survey_note = f"survey-{time.strftime('%Y%m%d')}-{slug(args.question) or 'papers'}.md"
-    state = {"question": args.question, "notes_dir": str(notes_dir), "survey_note": survey_note, "status": "open"}
+    state = {
+        "question": args.question,
+        "notes_dir": str(notes_dir),
+        "survey_note": survey_note,
+        "status": "open",
+        "started": time.time(),
+    }
     for stale in ("candidates.json", "resolved.json"):  # an earlier survey's results must not pass for this one
         (directory / stale).unlink(missing_ok=True)
     save_json(directory / "state.json", state)
@@ -98,6 +104,8 @@ def stop_hook() -> int:
     A survey that passed earlier is checked again, so a later edit to a note
     is caught too. Only ``abandon`` ends the checking. If the state cannot be
     read, the stop is blocked as well: an unreadable verifier is not a pass.
+    Before ``resolve``, a stop is allowed while no note has been written since
+    ``start``: the scouts may still be searching, and there is nothing to verify.
     """
     try:
         event = json.load(sys.stdin)
@@ -112,6 +120,8 @@ def stop_hook() -> int:
         state = load_json(directory / "state.json")
         if state.get("status") == "abandoned":
             return 0
+        if not (directory / "resolved.json").exists() and not _notes_written(state):
+            return 0
         problems = _problems(directory, state)
         if bool(problems) != (state.get("status") == "open"):
             save_json(directory / "state.json", dict(state, status="open" if problems else "complete"))
@@ -125,6 +135,13 @@ def stop_hook() -> int:
     reason += " `refs.py abandon` and report the survey as incomplete."
     print(json.dumps({"decision": "block", "reason": reason}))
     return 0
+
+
+def _notes_written(state: dict) -> bool:
+    """Whether any Markdown file in the notes directory changed since ``start``."""
+    notes_dir = Path(state["notes_dir"])
+    started = float(state.get("started", 0)) - 2  # file systems with coarse timestamps round them down
+    return notes_dir.is_dir() and any(path.stat().st_mtime >= started for path in notes_dir.glob("*.md"))
 
 
 def _problems(directory: Path, state: dict) -> list[str]:

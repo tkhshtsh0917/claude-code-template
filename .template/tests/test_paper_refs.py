@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any, Callable
@@ -247,10 +248,20 @@ class StopHookTest(unittest.TestCase):
             self.assertEqual(self.run_refs(project, "abandon").returncode, 0)
             self.assertEqual(self.run_hook(project, "s1"), "")
 
+    def test_unresolved_survey_waits_silently_until_a_note_is_written(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / ".paper-survey" / "abc-123" / "state.json"
+            save_json(state, {"notes_dir": tmp, "survey_note": "survey.md", "status": "open", "started": time.time()})
+            self.assertEqual(self.run_hook(Path(tmp), "abc-123"), "")
+
+            (Path(tmp) / "2024-someone-a-paper.md").write_text("unverified\n", encoding="utf-8")
+            self.assertIn("not resolved yet", json.loads(self.run_hook(Path(tmp), "abc-123"))["reason"])
+
     def test_open_incomplete_survey_blocks_and_abandoned_does_not(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / ".paper-survey" / "abc-123" / "state.json"
             save_json(state, {"notes_dir": tmp, "survey_note": "survey.md", "status": "open"})
+            save_json(state.with_name("resolved.json"), [])
             self.assertEqual(json.loads(self.run_hook(Path(tmp), "abc-123"))["decision"], "block")
 
             save_json(state, {"notes_dir": tmp, "survey_note": "survey.md", "status": "abandoned"})
