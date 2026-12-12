@@ -7,7 +7,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 from typing import Any, Callable
@@ -212,7 +211,9 @@ class StopHookTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
             self.run_refs(project, "start", "--question", "first", "--notes-dir", "notes")
-            save_json(project / ".paper-survey" / "s1" / "resolved.json", [])
+            state = project / ".paper-survey" / "s1" / "state.json"
+            save_json(state, dict(json.loads(state.read_text()), status="complete"))
+            save_json(state.with_name("resolved.json"), [])
             started = self.run_refs(project, "start", "--question", "second", "--notes-dir", "notes")
             survey = [line.split(": ", 1)[1] for line in started.stdout.splitlines() if line.startswith("survey note")][
                 0
@@ -248,14 +249,34 @@ class StopHookTest(unittest.TestCase):
             self.assertEqual(self.run_refs(project, "abandon").returncode, 0)
             self.assertEqual(self.run_hook(project, "s1"), "")
 
-    def test_unresolved_survey_waits_silently_until_a_note_is_written(self) -> None:
+    def test_unresolved_survey_waits_until_a_paper_or_survey_note_is_written(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            state = Path(tmp) / ".paper-survey" / "abc-123" / "state.json"
-            save_json(state, {"notes_dir": tmp, "survey_note": "survey.md", "status": "open", "started": time.time()})
-            self.assertEqual(self.run_hook(Path(tmp), "abc-123"), "")
+            project = Path(tmp)
+            notes = project / "notes"
+            notes.mkdir()
+            (notes / "2020-old-note.md").write_text("from an earlier survey\n", encoding="utf-8")
+            (notes / "dangling.md").symlink_to(project / "missing.md")
+            self.assertEqual(self.run_refs(project, "start", "--question", "q", "--notes-dir", "notes").returncode, 0)
+            self.assertEqual(self.run_hook(project, "s1"), "")
 
-            (Path(tmp) / "2024-someone-a-paper.md").write_text("unverified\n", encoding="utf-8")
-            self.assertIn("not resolved yet", json.loads(self.run_hook(Path(tmp), "abc-123"))["reason"])
+            (notes / "my-own-note.md").write_text("an unrelated edit in the vault\n", encoding="utf-8")
+            self.assertEqual(self.run_hook(project, "s1"), "")
+
+            (notes / "2024-someone-a-paper.md").write_text("unverified\n", encoding="utf-8")
+            self.assertIn("not resolved yet", json.loads(self.run_hook(project, "s1"))["reason"])
+
+    def test_an_open_survey_cannot_be_restarted(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            self.assertEqual(self.run_refs(project, "start", "--question", "q", "--notes-dir", "notes").returncode, 0)
+            again = self.run_refs(project, "start", "--question", "q", "--notes-dir", "notes")
+            self.assertEqual(again.returncode, 1)
+            self.assertIn("still open", again.stderr)
+
+    def test_a_question_without_ascii_words_gets_a_distinct_survey_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            started = self.run_refs(Path(tmp), "start", "--question", "負例の補正", "--notes-dir", "notes")
+            self.assertRegex(started.stdout, r"survey note: survey-\d{8}-\d{6}\.md")
 
     def test_open_incomplete_survey_blocks_and_abandoned_does_not(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

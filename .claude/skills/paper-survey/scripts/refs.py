@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -26,25 +27,37 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from refs_lookup import resolve  # noqa: E402
 from refs_notes import check, front_matter, load_json, note_names, save_json, slug, state_dir  # noqa: E402
 
+PAPER_NOTE = re.compile(r"(\d{4}|nd)-.+\.md$")  # note_name(): <year>-<first author>-<title words>.md
+
 
 def cmd_start(args: argparse.Namespace) -> int:
-    """Create the session state and say where the candidates go."""
+    """Create the session state and say where the candidates go.
+
+    A survey that is still open in this session must be finished or abandoned
+    first: starting again would clear its resolution and let unverified notes
+    through, which only ``abandon`` (asked of the user) may do.
+    """
     directory = state_dir(args.project, args.session)
+    if (directory / "state.json").exists() and _still_open(directory):
+        print("a survey is still open in this session: finish it (refs.py check) or ask the user", file=sys.stderr)
+        print("and run refs.py abandon before starting another one", file=sys.stderr)
+        return 1
+
     notes_dir = (args.project / args.notes_dir).resolve()
-    survey_note = f"survey-{time.strftime('%Y%m%d')}-{slug(args.question) or 'papers'}.md"
+    name = slug(args.question) or time.strftime("%H%M%S")  # a question with no ASCII words still gets a unique name
     state = {
         "question": args.question,
         "notes_dir": str(notes_dir),
-        "survey_note": survey_note,
+        "survey_note": f"survey-{time.strftime('%Y%m%d')}-{name}.md",
         "status": "open",
-        "started": time.time(),
+        "existing": _note_times(notes_dir),
     }
     for stale in ("candidates.json", "resolved.json"):  # an earlier survey's results must not pass for this one
         (directory / stale).unlink(missing_ok=True)
     save_json(directory / "state.json", state)
     print(f"candidates file: {directory / 'candidates.json'}")
     print(f"notes directory: {notes_dir}")
-    print(f"survey note: {survey_note}")
+    print(f"survey note: {state['survey_note']}")
     return 0
 
 
@@ -104,8 +117,9 @@ def stop_hook() -> int:
     A survey that passed earlier is checked again, so a later edit to a note
     is caught too. Only ``abandon`` ends the checking. If the state cannot be
     read, the stop is blocked as well: an unreadable verifier is not a pass.
-    Before ``resolve``, a stop is allowed while no note has been written since
-    ``start``: the scouts may still be searching, and there is nothing to verify.
+    Before ``resolve``, a stop is allowed while no paper or survey note has been
+    added or changed since ``start``: the scouts may still be searching, and
+    there is nothing to verify. Other files in a shared notes folder do not count.
     """
     try:
         event = json.load(sys.stdin)
@@ -137,11 +151,33 @@ def stop_hook() -> int:
     return 0
 
 
+def _still_open(directory: Path) -> bool:
+    """Whether the session's survey is unfinished; a damaged state counts as unfinished."""
+    try:
+        return load_json(directory / "state.json").get("status") not in ("complete", "abandoned")
+    except (ValueError, AttributeError):
+        return True
+
+
+def _note_times(notes_dir: Path) -> dict[str, float]:
+    """Modification time of each Markdown file in ``notes_dir``; unreadable entries are skipped."""
+    times = {}
+    for path in notes_dir.glob("*.md") if notes_dir.is_dir() else []:
+        try:
+            times[path.name] = path.stat().st_mtime
+        except OSError:  # e.g. a broken symbolic link
+            continue
+    return times
+
+
 def _notes_written(state: dict) -> bool:
-    """Whether any Markdown file in the notes directory changed since ``start``."""
-    notes_dir = Path(state["notes_dir"])
-    started = float(state.get("started", 0)) - 2  # file systems with coarse timestamps round them down
-    return notes_dir.is_dir() and any(path.stat().st_mtime >= started for path in notes_dir.glob("*.md"))
+    """Whether a paper note or the survey note was added or changed since ``start``."""
+    before = state.get("existing", {})
+    for name, mtime in _note_times(Path(state["notes_dir"])).items():
+        is_note = name == state.get("survey_note") or PAPER_NOTE.match(name)
+        if is_note and before.get(name) != mtime:
+            return True
+    return False
 
 
 def _problems(directory: Path, state: dict) -> list[str]:

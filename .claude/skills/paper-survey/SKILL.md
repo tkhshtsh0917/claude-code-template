@@ -21,7 +21,7 @@ Request: $ARGUMENTS
 
 Survey the papers on the research question in the request. The notes directory is the second part of the request if given (an absolute path works, e.g. an Obsidian vault folder), otherwise `docs/papers`.
 
-The main risk in a survey is a reference that does not exist or does not say what the note claims. So every paper in the notes must come from a search done in this session and be matched to a database record by `refs.py`; a Stop hook keeps the session from finishing while a note disagrees with its record, and checks again at every later stop in this session. Until the references are resolved, it lets a stop through as long as no note has been written.
+The main risk in a survey is a reference that does not exist or does not say what the note claims. So every paper in the notes must come from a search done in this session and be matched to a database record by `refs.py`; a Stop hook keeps the session from finishing while a note disagrees with its record, and checks again at every later stop in this session. Until the references are resolved, it lets a stop through as long as no paper note or survey note has been added or changed since `start`.
 
 Run the script as written below (`start`, `resolve` and `check` are pre-approved in that form; `abandon` asks the user). In `--question`, use single quotes and leave out any single quote from the question.
 
@@ -29,11 +29,11 @@ Run the script as written below (`start`, `resolve` and `check` are pre-approved
 
 1. **Start.**
    `python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" start --project "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}" --notes-dir "<notes directory>" --question '<question>'`
-   It prints the candidates file, the notes directory and the survey note's file name.
+   It prints the candidates file, the notes directory and the survey note's file name. If it says a survey is still open in this session, finish that one, or ask the user whether to abandon it.
 
 2. **Plan 3 to 5 search angles** that differ in terms or scope: the core method, adjacent fields, evaluations and benchmarks, critiques and negative results, foundational versus recent work. Tell the user the angles in a few lines.
 
-3. **Search in parallel.** Start one `paper-scout` agent per angle in the same turn, in the foreground (not in the background), and wait for all of them. Give each the question, its angle, and nothing else from this conversation. Do not add papers of your own: anything you recall from memory is unverified.
+3. **Search in parallel.** Start one `paper-scout` agent per angle in the same turn. They may run in the background; go on only when all of them have reported. Give each the question, its angle, and nothing else from this conversation. Do not add papers of your own: anything you recall from memory is unverified.
 
 4. **Merge.** Combine the returned arrays, drop duplicates (same arXiv ID, DOI or title), and write the result as one JSON array to the candidates file. Keep every field the scouts returned.
 
