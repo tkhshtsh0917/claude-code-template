@@ -259,10 +259,24 @@ class StopHookTest(unittest.TestCase):
             self.assertEqual(self.run_refs(project, "start", "--question", "q", "--notes-dir", "notes").returncode, 0)
             self.assertEqual(self.run_hook(project, "s1"), "")
 
+            (notes / "2020-old-note.md").touch()  # existing paper notes count only when they change
+            os.utime(notes / "2020-old-note.md", (1, 1))
+            self.assertIn("not resolved yet", json.loads(self.run_hook(project, "s1"))["reason"])
+
+    def test_a_new_note_counts_whatever_its_name_or_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            notes = project / "notes"
+            (notes / ".obsidian").mkdir(parents=True)
+            (notes / "my-own-note.md").write_text("an existing note\n", encoding="utf-8")
+            self.run_refs(project, "start", "--question", "q", "--notes-dir", "notes")
+
             (notes / "my-own-note.md").write_text("an unrelated edit in the vault\n", encoding="utf-8")
+            (notes / ".obsidian" / "workspace.md").write_text("app state\n", encoding="utf-8")
             self.assertEqual(self.run_hook(project, "s1"), "")
 
-            (notes / "2024-someone-a-paper.md").write_text("unverified\n", encoding="utf-8")
+            (notes / "papers").mkdir()
+            (notes / "papers" / "a-paper.md").write_text("unverified\n", encoding="utf-8")
             self.assertIn("not resolved yet", json.loads(self.run_hook(project, "s1"))["reason"])
 
     def test_an_open_survey_cannot_be_restarted(self) -> None:

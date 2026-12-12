@@ -160,22 +160,36 @@ def _still_open(directory: Path) -> bool:
 
 
 def _note_times(notes_dir: Path) -> dict[str, float]:
-    """Modification time of each Markdown file in ``notes_dir``; unreadable entries are skipped."""
+    """Modification time of each Markdown file under ``notes_dir``, by relative path.
+
+    Hidden folders (``.obsidian``, ``.git``, ``.trash``) are skipped, and so are
+    entries that cannot be read, such as broken symbolic links.
+    """
     times = {}
-    for path in notes_dir.glob("*.md") if notes_dir.is_dir() else []:
+    for path in notes_dir.rglob("*.md") if notes_dir.is_dir() else []:
+        relative = path.relative_to(notes_dir)
+        if any(part.startswith(".") for part in relative.parts[:-1]):
+            continue
         try:
-            times[path.name] = path.stat().st_mtime
-        except OSError:  # e.g. a broken symbolic link
+            times[relative.as_posix()] = path.stat().st_mtime
+        except OSError:
             continue
     return times
 
 
 def _notes_written(state: dict) -> bool:
-    """Whether a paper note or the survey note was added or changed since ``start``."""
+    """Whether a note may have been written since ``start``.
+
+    Any new Markdown file counts, whatever its name or folder. A file that
+    already existed counts only if it is a paper note or the survey note and has
+    changed, so editing other notes in a shared vault does not block.
+    """
     before = state.get("existing", {})
     for name, mtime in _note_times(Path(state["notes_dir"])).items():
-        is_note = name == state.get("survey_note") or PAPER_NOTE.match(name)
-        if is_note and before.get(name) != mtime:
+        if name not in before:
+            return True
+        is_note = name == state.get("survey_note") or PAPER_NOTE.match(Path(name).name)
+        if is_note and before[name] != mtime:
             return True
     return False
 
