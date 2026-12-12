@@ -64,6 +64,16 @@ def merge(current: Any, template: Any, path: str, notes: list[str]) -> Any:
     return current
 
 
+def cache_warning(merged: Any) -> list[str]:
+    """Point out a kept uv cache that sandboxed commands may be unable to write."""
+    cache = merged.get("env", {}).get("UV_CACHE_DIR") if isinstance(merged, dict) else None
+    if not isinstance(cache, str) or not Path(cache).expanduser().is_absolute():
+        return []
+    return [
+        f"note: UV_CACHE_DIR stays {cache}; sandboxed commands can write there only if the sandbox allows that path"
+    ]
+
+
 def outside_sandbox_warning(current: Any) -> list[str]:
     """Point out settings that run commands outside the sandbox: hooks, the status line, apiKeyHelper."""
     if not isinstance(current, dict):
@@ -77,7 +87,7 @@ def outside_sandbox_warning(current: Any) -> list[str]:
     return [f"note: your settings keep {'; '.join(found)}, which run outside the sandbox; review what they run"]
 
 
-def platform_env(system: str, environ: dict[str, str], cert_file: Path = MACOS_CERT_FILE) -> dict[str, str]:
+def platform_env(system: str, environ: dict[str, str], cert_file: Path | None = None) -> dict[str, str]:
     """Return the environment that TLS in the macOS sandbox needs; nothing elsewhere.
 
     A ``SSL_CERT_FILE`` that the shell already sets (a company proxy's CA bundle,
@@ -85,6 +95,7 @@ def platform_env(system: str, environ: dict[str, str], cert_file: Path = MACOS_C
     """
     if system != "Darwin":
         return {}
+    cert_file = cert_file or MACOS_CERT_FILE
     env = {"HF_HUB_DISABLE_XET": "1"}
     if cert_file.is_file() and "SSL_CERT_FILE" not in environ:
         env["SSL_CERT_FILE"] = str(cert_file)
@@ -134,7 +145,7 @@ def main() -> None:
     template = load(TEMPLATE)
     template["env"].update(platform_env(platform.system(), dict(os.environ)))
     merged = merge(current, template, "", notes)
-    notes += outside_sandbox_warning(current)
+    notes += cache_warning(merged) + outside_sandbox_warning(current)
     copies = install_files.plan(USER_DIR, args.target.parent, ["skills", "agents"])
     notes += install_files.describe(copies)
     print("\n".join(notes) if notes else "nothing to change")

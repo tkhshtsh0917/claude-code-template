@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -9,9 +11,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import install_user  # noqa: E402
 from install_user import TEMPLATE, merge, platform_env  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "install_user.py"
@@ -96,6 +100,34 @@ class ScriptTest(unittest.TestCase):
             result = self.run_script(target)
             self.assertEqual(result.returncode, 0)
             self.assertIn("keep statusLine, which run outside the sandbox", result.stdout)
+
+    def test_a_kept_absolute_uv_cache_is_pointed_out(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "settings.json"
+            target.write_text(json.dumps({"env": {"UV_CACHE_DIR": "/Volumes/ssd/uv"}}))
+            output = self.run_script(target).stdout
+            self.assertIn("UV_CACHE_DIR stays /Volumes/ssd/uv", output)
+            self.assertNotIn("UV_CACHE_DIR stays", self.run_script(Path(tmp) / "fresh.json").stdout)
+
+    def test_main_adds_the_macos_settings_on_macos(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            tempfile.NamedTemporaryFile() as cert,
+            contextlib.ExitStack() as stack,
+        ):
+            target = Path(tmp) / "settings.json"
+            stack.enter_context(mock.patch.object(install_user.platform, "system", return_value="Darwin"))
+            stack.enter_context(mock.patch.object(install_user, "MACOS_CERT_FILE", Path(cert.name)))
+            stack.enter_context(mock.patch.object(install_user.install_files, "plan", return_value=[]))
+            stack.enter_context(mock.patch.object(sys, "argv", ["install_user.py", "--target", str(target), "--write"]))
+            stack.enter_context(mock.patch.dict(os.environ))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            os.environ.pop("SSL_CERT_FILE", None)
+            install_user.main()
+
+            env = json.loads(target.read_text())["env"]
+            self.assertEqual(env["SSL_CERT_FILE"], cert.name)
+            self.assertEqual(env["HF_HUB_DISABLE_XET"], "1")
 
     def test_invalid_json_is_not_touched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
