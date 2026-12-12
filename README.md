@@ -12,7 +12,7 @@ A GitHub template that sets up [Claude Code](https://code.claude.com/docs) safel
 2. Once per machine, run `python3 .template/install_user.py --write` to turn on the sandbox (run it without `--write` first to see the changes).
 3. Fill in `.claude/CLAUDE.md`, replace this README with your project's own, and start Claude Code from the repository root.
 
-To add the setup to an existing repository instead, run `python3 .template/install_project.py ../your-repo`.
+To add the setup to an existing repository instead, run `python3 .template/install_project.py ../your-repo` to see what it changes, then again with `--write` to apply it.
 
 Details, including what is enforced and its limits, are in [`.claude/README.md`](.claude/README.md).
 

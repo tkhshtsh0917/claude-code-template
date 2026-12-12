@@ -41,7 +41,6 @@
     ]
   },
   "enableAllProjectMcpServers": false,
-  "cleanupPeriodDays": 14,
   "attribution": {
     "sessionUrl": false
   },

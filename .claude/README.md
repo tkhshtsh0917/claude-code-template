@@ -51,28 +51,27 @@ python3 .template/install_user.py --write    # apply it; the old settings are ba
 
 This merges the sandbox and credential settings into `~/.claude/settings.json` (your existing values win and are reported). If you set `CLAUDE_CONFIG_DIR`, it writes `settings.json` there instead, as Claude Code reads it; the rules that name `~/.claude` (the ask rules on your settings and the guard's protected files) do not follow the variable. Know the side effects before you apply it:
 
-- `cleanupPeriodDays: 14` makes Claude Code delete session transcripts older than 14 days, including the ones you already have.
 - `sandbox.failIfUnavailable: true` makes Claude Code exit at startup where the sandbox cannot run: native Windows, and Linux without bubblewrap and socat.
-- `sandbox.network.strictAllowlist: true` makes sandboxed commands fail to reach any host that is not in `sandbox.network.allowedDomains`; there is no prompt to allow it once. Every allowed host is also a way out for data (a command can upload what it reads to any of them), so add hosts per project, in `.claude/settings.local.json`, rather than to `~/.claude/settings.json`.
+- `sandbox.network.strictAllowlist: true` makes sandboxed commands fail to reach any host that is not on the allowlist, with no prompt to allow it once. The allowlist is `sandbox.network.allowedDomains` plus `WebFetch(domain:...)` allow rules in your own settings; Claude Code ignores the hosts a repository lists in `.claude/settings.json` or `.claude/settings.local.json` while this is on, so a project cannot widen it. Every allowed host is also a way out for data (a command can upload what it reads to any of them), so keep the list short. For hosts that only one project needs, put them in a file outside the repository and start Claude Code there with `claude --settings <file>`; check on the Config tab of `/sandbox` that they are listed. The installer only adds, so hosts from an earlier version of the template (GitHub, the paper databases) stay in your settings until you remove them.
 - By default, sandboxed commands can write to the project, the temp folder and a few other folders, but not to caches in your home folder such as `~/.cache/uv`. `UV_CACHE_DIR=.cache/uv` is a relative path, resolved in the folder where uv runs: normally the project root, so each project gets its own uv cache inside it (running uv from a subfolder makes another cache there). A sandboxed command could tamper with that cache, but it can already change the project's `.venv` the same way, and the tampering stays in that project instead of reaching every project and the tools that run outside the sandbox. uv writes a `.gitignore` into the cache, so git ignores it. Each project downloads its packages once.
-- GitHub is not allowed by default: a sandboxed command could push what it reads to any repository there, with a token it brings along. Sandboxed `git clone`, `git fetch` and `git pull` over HTTPS, and packages installed from GitHub, therefore fail; run them in your terminal, or allow the hosts in the project's `.claude/settings.local.json` when the project needs them:
+- GitHub is not allowed by default: a sandboxed command could push what it reads to any repository there, with a token it brings along. Sandboxed `git clone`, `git fetch` and `git pull` over HTTPS, and packages installed from GitHub, therefore fail; run them in your terminal, or allow the hosts as described above when a project needs them:
 
   ```json
   { "sandbox": { "network": { "allowedDomains": ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"] } } }
   ```
 
-  `gh` is not affected: it runs outside the sandbox (see `excludedCommands`), and the guard asks before any `gh` command that is not read-only. The installer only adds settings, so if you installed v0.1.0 of the template, remove the three hosts from `~/.claude/settings.json` yourself.
-- Hugging Face is not allowed by default either. To use it in a project, add this to that project's `.claude/settings.local.json` (the template's `.gitignore` already ignores `.cache/`; add it if your project's does not):
+  `gh` is not affected: it runs outside the sandbox (see `excludedCommands`), and the guard asks before any `gh` command that is not read-only.
+- Hugging Face is not allowed by default either. To use it in a project, allow its hosts as described above:
 
   ```json
-  {
-    "sandbox": { "network": { "allowedDomains": ["huggingface.co", "*.huggingface.co", "hf.co", "*.hf.co"] } },
-    "env": { "HF_HOME": ".cache/huggingface" }
-  }
+  { "sandbox": { "network": { "allowedDomains": ["huggingface.co", "*.huggingface.co", "hf.co", "*.hf.co"] } } }
   ```
+
+  and keep its cache in the project with `{ "env": { "HF_HOME": ".cache/huggingface" } }` in the project's `.claude/settings.local.json` (the template's `.gitignore` already ignores `.cache/`; add it if your project's does not).
 
   `*.hf.co` also covers the download hosts below it, such as `cas-server.xethub.hf.co`. With `HF_HOME` in the project, sandboxed commands do not see the token you saved with `hf auth login`; gated or private models need that token, so download those in your terminal. Do not run `hf auth login` inside Claude Code: with `HF_HOME` in the project the token would be saved under `.cache/huggingface/`, which the project settings deny reading but sandboxed commands could still open. The hosts accept uploads too, so leave them out of projects that do not need them.
 - On macOS the sandbox blocks the system's certificate service, which `huggingface_hub` uses to check servers, and Hugging Face's Xet download client fails there as well. The installer therefore sets `SSL_CERT_FILE=/etc/ssl/cert.pem` (unless your shell already sets it) and `HF_HUB_DISABLE_XET=1` there: Python clients check servers against that file, and Hugging Face downloads use plain HTTPS instead of Xet. A certificate that exists only in your Keychain (for example a company proxy's) is not in that file; point `SSL_CERT_FILE` at a file that includes it. Both settings reach everything Claude Code starts, not only sandboxed commands, and the Xet failure is not understood yet; treat them as workarounds to remove once it is. Go tools such as `gh` hit the same block inside the sandbox; `gh` runs outside it (see `excludedCommands`).
+- Claude Code keeps session transcripts for 30 days by default (`cleanupPeriodDays`). The template leaves that alone; if you set a shorter period, Claude Code deletes older transcripts at its next start, the ones you already have included.
 - `DISABLE_TELEMETRY` also turns off the features that need Claude Code's feature flags; `/status` lists them (for example `/advisor`, `/import` and `/skill-doctor`). Remove the variable from `env` if you need one of them.
 - Hooks already in your settings stay, and hooks run outside the sandbox. The installer lists the events they are on; check what each one runs with `/hooks` (tools such as agent dashboards add hooks that receive every prompt and tool result).
 - `DISABLE_AUTOUPDATER` turns off the built-in updater. Install Claude Code with mise instead (`mise use -g claude@latest`) and update with `mise upgrade`; mise's `minimum_release_age` delays new releases of every tool until they have been public for a while.
@@ -90,7 +89,7 @@ A workable split:
 2. **Run tests against the real API yourself.** Mark them (for example `@pytest.mark.live`, run with `pytest -m live`) and run them in your terminal, with the key from `.env` or injected per run by a secret manager (for example `op run --env-file=.env.tpl -- uv run pytest -m live`).
 3. **Keep production keys in the deployment platform's secret store.**
 
-If you want Claude to call a real API in a project, open it on purpose and narrowly: add the API's hosts to `sandbox.network.allowedDomains` in that project's `.claude/settings.local.json` (not committed), and give it a separate key for that project with a low spending limit, under a variable name that is not in the deny list (for example `MYAPP_LLM_KEY`). Do not take your everyday keys out of the deny list.
+If you want Claude to call a real API in a project, open it on purpose and narrowly: allow the API's hosts only for that project, with a `--settings` file as described under the user layer, and give it a separate key for that project with a low spending limit, under a variable name that is not in the deny list (for example `MYAPP_LLM_KEY`). Do not take your everyday keys out of the deny list.
 
 ## Skills and agents
 

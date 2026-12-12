@@ -46,4 +46,4 @@ preferences go in CLAUDE.local.md (not committed) or ~/.claude/CLAUDE.md.
 
 ## Rules
 
-The standards are in `.claude/rules/`. The template ships `security.md`; add the project's own, for example how reviews report findings or what an ML change must show. Claude Code loads every file there in every session, and subagents read them too, so keep each file short.
+The standards are in `.claude/rules/`. The template ships `security.md`; add the project's own, for example how reviews report findings or what an ML change must show. Claude Code loads a rule without `paths` in its front matter at the start of each session (most subagents read them too), and a rule with `paths` when Claude works on a matching file, so keep each file short.
