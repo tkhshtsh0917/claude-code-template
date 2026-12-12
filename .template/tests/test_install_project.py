@@ -16,7 +16,7 @@ from install_project import run  # noqa: E402
 TEMPLATE_FILES = {
     ".claude/settings.json": json.dumps({"permissions": {"deny": ["Read(.env)"]}}),
     ".claude/hooks/__pycache__/x.pyc": "cache",
-    ".claude/rules/review.md": "template review rules\n",
+    ".claude/rules/security.md": "template security rules\n",
     ".claude/CLAUDE.md": "template claude\n",
     ".claude/README.md": "template readme\n",
 }
@@ -48,7 +48,7 @@ class InstallProjectTest(unittest.TestCase):
     def test_dry_run_changes_nothing(self) -> None:
         notes = run(self.repo, self.template, write=False)
         self.assertTrue(any("keep" in n and "CLAUDE.md" in n for n in notes))
-        self.assertFalse((self.repo / ".claude/rules/review.md").exists())
+        self.assertFalse((self.repo / ".claude/rules/security.md").exists())
 
     def test_write_adds_missing_files_and_keeps_existing_ones(self) -> None:
         run(self.repo, self.template, write=True)
@@ -56,7 +56,7 @@ class InstallProjectTest(unittest.TestCase):
         self.assertEqual((self.repo / ".claude/CLAUDE.md").read_text(), "our own rules\n")
         self.assertEqual((self.repo / "README.md").read_text(), "our project\n")
         self.assertEqual((self.repo / ".claude/README.md").read_text(), "template readme\n")
-        self.assertEqual((self.repo / ".claude/rules/review.md").read_text(), "template review rules\n")
+        self.assertEqual((self.repo / ".claude/rules/security.md").read_text(), "template security rules\n")
         self.assertFalse((self.repo / ".claude/hooks/__pycache__").exists())
 
         settings = json.loads((self.repo / ".claude/settings.json").read_text())

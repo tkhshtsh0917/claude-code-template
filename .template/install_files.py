@@ -2,7 +2,7 @@
 
 A file is added when the destination lacks it, skipped when the destination
 already has the same content, and reported as a conflict when it differs; the
-existing file is always kept. Used by install_user.py and install_project.py.
+existing file is always kept. Used by install_project.py.
 """
 
 from __future__ import annotations

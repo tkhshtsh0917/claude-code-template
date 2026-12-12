@@ -23,7 +23,7 @@ Limits you should know:
 - A repository you do not trust can change project settings and turn hooks off. Open unknown repositories in a container or VM, not on your machine.
 - Cloud sessions never get your user settings. A cloud session with one repository reads this `settings.json`, so the deny rules and the guard apply there; cloud threads in a project and sessions with several repositories do not apply a repository's permission rules or hooks.
 - `gh` and `docker` are excluded from the sandbox because they do not work inside it on macOS. An approved `gh` or `docker` command therefore runs with your full access (the guard lets read-only `gh` commands through and asks about the rest); remove them from `sandbox.excludedCommands` if you do not need them.
-- On Linux and WSL2 the sandbox honours wildcards in fewer places than on macOS. Rules such as `Read(*.pem)` or `Read(//**/.obsidian/**)` still stop Claude's file tools everywhere, but there they do not stop a sandboxed shell command; list concrete paths (for example your vault's `.obsidian` folder) in `sandbox.filesystem.denyRead` and `denyWrite` for that.
+- On Linux and WSL2 the sandbox honours wildcards in fewer places than on macOS. Rules such as `Read(*.pem)` or `Read(//**/.obsidian/**)` (Obsidian keeps plugin settings, API keys included, in a vault's `.obsidian` folder) still stop Claude's file tools everywhere, but there they do not stop a sandboxed shell command; list concrete paths (for example your vault's `.obsidian` folder) in `sandbox.filesystem.denyRead` and `denyWrite` for that.
 - If your organization's managed settings set `allowManagedHooksOnly`, or lock hooks with `strictPluginOnlyCustomization`, the hooks here do not run.
 
 ## Start a new project from the template

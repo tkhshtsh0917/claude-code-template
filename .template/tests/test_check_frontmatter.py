@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from check_frontmatter import check_dir  # noqa: E402
 
-from tests.support import CLAUDE_DIR, USER_DIR  # noqa: E402
+from tests.support import CLAUDE_DIR  # noqa: E402
 
 GOOD_AGENT = "---\nname: reviewer\ndescription: Reviews code.\ntools: Read, Grep\n---\nBody\n"
 GOOD_SKILL = "---\nname: demo\ndescription: >\n  Does a demo\n  in two lines.\nhooks:\n  Stop:\n    - x\n---\nBody\n"
@@ -61,7 +61,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.check({"agents/reviewer.md": quoted}), [])
 
     def test_the_template_itself_passes(self) -> None:
-        self.assertEqual(check_dir(CLAUDE_DIR) + check_dir(USER_DIR), [])
+        self.assertTrue(list(CLAUDE_DIR.glob("rules/*.md")), "the check must have files to look at")
+        self.assertEqual(check_dir(CLAUDE_DIR), [])
 
 
 if __name__ == "__main__":
