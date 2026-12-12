@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Run every check on the template's own code: a secret scan of the git history,
 # formatting, lint, the front matter of skills and agents, types, and the tests
-# on Python 3.9 (macOS system Python) and on the default python3.
+# on Python 3.9 (macOS system Python), on the default python3 and, for the code
+# that needs third-party packages, in the tool environment.
 # The tool environment is synced from the lockfile once, up front; the checks
 # then run with --no-sync, so no check changes it along the way.
 # Usage: .template/check.sh   (from anywhere; needs the tools in mise.toml)
@@ -28,6 +29,10 @@ MYPYPATH="$(IFS=:; echo "${scripts[*]}"):.template" "${run[@]}" mypy --config-fi
   .template/*.py .template/tests "${scripts[@]}"
 uv run --no-project --python 3.9 python -I -m unittest discover -s .template/tests -t .template -q
 python3 -I -m unittest discover -s .template/tests -t .template -q
+# The run comparison needs ir_measures and SciPy, which only the tool environment has:
+# the two runs above skip its tests, so they run here.
+"${run[@]}" python -I -c 'import ir_measures, scipy'
+"${run[@]}" python -I -m unittest discover -s .template/tests -t .template -p 'test_evaluation_*.py' -q
 
 cd .claude/hooks
 uv run --project ../../.template --frozen --no-sync mypy --config-file "../../$config" guard_bash.py guard tests
