@@ -8,16 +8,25 @@ from __future__ import annotations
 from guard.invocation import Invocation
 from guard.model import ALLOWED, Verdict, ask
 
-_GH_MUTATING: dict[str, frozenset[str]] = {
-    "repo": frozenset("create delete edit rename archive fork".split()),
-    "release": frozenset("create delete edit upload".split()),
-    "pr": frozenset("create merge close comment review edit ready".split()),
-    "issue": frozenset("create close comment edit delete transfer".split()),
-    "gist": frozenset("create edit delete".split()),
-    "workflow": frozenset("run enable disable".split()),
-    "secret": frozenset("set delete".split()),
-    "variable": frozenset("set delete".split()),
+# gh runs outside the sandbox with the user's GitHub token, so only commands that
+# read are let through; everything else, including subcommands gh adds later, asks.
+_GH_READ_ONLY: dict[str, frozenset[str]] = {
+    "pr": frozenset("view list diff checks status".split()),
+    "issue": frozenset("view list status".split()),
+    "run": frozenset("view list watch".split()),
+    "repo": frozenset("view list".split()),
+    "release": frozenset("view list".split()),
+    "workflow": frozenset("view list".split()),
+    "search": frozenset("repos issues prs code commits".split()),
+    "label": frozenset({"list"}),
+    "gist": frozenset("view list".split()),
+    "cache": frozenset({"list"}),
+    "ruleset": frozenset("list view check".split()),
+    "secret": frozenset({"list"}),
+    "variable": frozenset({"list"}),
 }
+_GH_READ_ONLY_COMMANDS = frozenset({"status", "version", "--version", "help", "--help"})
+_GH_SHOW_TOKEN = frozenset({"-t", "--show-token"})
 
 # (program, first argument) pairs that publish an artifact.
 _PUBLISH = frozenset(
@@ -58,11 +67,17 @@ def check_publish(inv: Invocation) -> Verdict:
 
 
 def _gh(args: tuple[str, ...]) -> Verdict:
-    if args[:1] == ("api",):
+    if not args or args[0] in _GH_READ_ONLY_COMMANDS:
+        return ALLOWED
+    if args[0] == "api":
         return _gh_api(args[1:])
-    if len(args) >= 2 and args[1] in _GH_MUTATING.get(args[0], frozenset()):
-        return ask(f"gh {args[0]} {args[1]} acts on GitHub on your behalf")
-    return ALLOWED
+    if args[:2] == ("auth", "status") and not _GH_SHOW_TOKEN & set(args):
+        return ALLOWED
+    if len(args) >= 2 and args[1] in _GH_READ_ONLY.get(args[0], frozenset()):
+        return ALLOWED
+    return ask(
+        f"gh {' '.join(args[:2])} runs outside the sandbox with your GitHub token; only read-only gh commands skip the prompt"
+    )
 
 
 def _gh_api(args: tuple[str, ...]) -> Verdict:
@@ -76,4 +91,6 @@ def _gh_api(args: tuple[str, ...]) -> Verdict:
             method = arg.split("=", 1)[1].upper()
         elif arg in ("-f", "-F", "--field", "--raw-field", "--input"):
             method = "POST" if method == "GET" else method
+        elif arg == "--hostname" or arg.startswith("--hostname="):
+            return ask("gh api --hostname sends your GitHub token to another host")
     return ALLOWED if method == "GET" else ask(f"gh api {method} changes data on GitHub")
