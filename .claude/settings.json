@@ -38,6 +38,7 @@
       "Read(~/.modal.toml)",
       "Read(~/.runpod/**)",
       "Read(~/.kaggle/**)",
+      "Read(~/.claude.json)",
       "Read(//proc/*/environ)"
     ],
     "ask": [

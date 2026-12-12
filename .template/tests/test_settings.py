@@ -56,6 +56,7 @@ class ProjectSettingsTest(unittest.TestCase):
     def test_secrets_are_denied_and_bypass_mode_is_off(self) -> None:
         deny = self.settings["permissions"]["deny"]
         self.assertIn("Read(.env)", deny)
+        self.assertIn("Read(~/.claude.json)", deny)  # Claude Code's own file, where API keys and MCP settings can live
         self.assertEqual(self.settings["permissions"]["disableBypassPermissionsMode"], "disable")
 
 
