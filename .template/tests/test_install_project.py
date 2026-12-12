@@ -86,7 +86,7 @@ class InstallProjectTest(unittest.TestCase):
         self.assertEqual((outside / "settings.json").read_text(), "{}")
         self.assertEqual((outside / "ignore").read_text(), "keep\n")
         self.assertTrue((self.repo / ".gitignore").is_symlink())
-        self.assertEqual(sum("a symbolic link is in the way; merge it by hand" in n for n in notes), 2)
+        self.assertEqual(sum("a link is in the way; merge it by hand" in n for n in notes), 2)
 
 
 class InstallFilesTest(unittest.TestCase):

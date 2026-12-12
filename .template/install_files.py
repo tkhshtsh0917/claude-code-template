@@ -22,7 +22,8 @@ class Copy:
 
     source: Path
     target: Path
-    action: str  # "add", "same", "conflict" or "link"
+    action: str  # "add", "same", "conflict", "link" (a link at the target) or "source link"
+    root: Path = Path("/")  # the target root, from which links are looked for again when copying
 
 
 def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Copy]:
@@ -36,7 +37,9 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
             if _SKIP & set(relative.parts):
                 continue
             target = target_root / relative
-            if through_link(target_root, relative):
+            if through_link(source_root, source.relative_to(source_root)):
+                action = "source link"  # copying would take along whatever the link points to
+            elif through_link(target_root, relative):
                 action = "link"  # writing would follow the link out of the target folder
             elif not target.exists():
                 action = "add"
@@ -44,7 +47,7 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
                 action = "same"
             else:
                 action = "conflict"
-            copies.append(Copy(source, target, action))
+            copies.append(Copy(source, target, action, target_root))
     return copies
 
 
@@ -63,12 +66,28 @@ def describe(copies: list[Copy]) -> list[str]:
     lines = [f"add {c.target}" for c in copies if c.action == "add"]
     lines += [f"keep {c.target} (differs from the template; compare by hand)" for c in copies if c.action == "conflict"]
     lines += [f"skip {c.target} (a symbolic link is in the way; copy it by hand)" for c in copies if c.action == "link"]
+    lines += [f"skip {c.target} (the template's file is a symbolic link)" for c in copies if c.action == "source link"]
     return lines
 
 
-def apply(copies: list[Copy]) -> None:
-    """Copy the files marked ``add``, keeping their permission bits."""
+def apply(copies: list[Copy]) -> list[str]:
+    """Copy the files marked ``add``, keeping their permission bits; report files that appeared since the plan.
+
+    Each file is created exclusively, so a file or link that appeared at its name after
+    ``plan`` is kept, and the folders on its way are checked for links again.
+    """
+    skipped = []
     for copy in copies:
-        if copy.action == "add":
-            copy.target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(copy.source, copy.target)
+        if copy.action != "add":
+            continue
+        copy.target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if through_link(copy.root, copy.target.relative_to(copy.root)):
+                raise FileExistsError("a folder on the way became a link")
+            with copy.target.open("xb") as handle:
+                handle.write(copy.source.read_bytes())
+        except FileExistsError:
+            skipped.append(f"skip {copy.target} (it appeared or changed while installing; compare by hand)")
+            continue
+        shutil.copymode(copy.source, copy.target)
+    return skipped

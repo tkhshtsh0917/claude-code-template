@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_files  # noqa: E402
-from install_user import load, merge, write_atomically  # noqa: E402
+from settings_files import disabled_protections, load, merge, write_atomically  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [
@@ -50,17 +50,23 @@ Next steps in the repository:
 
 def missing_ignores(path: Path) -> list[str]:
     """The template's .gitignore entries that ``path`` lacks."""
-    present = set(path.read_text(encoding="utf-8").splitlines()) if path.exists() else set()
+    present = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
     return [line for line in GITIGNORE if line not in present]
 
 
+def reincluded(path: Path) -> list[str]:
+    """Warn about ``!entry`` lines, which make git track a file the template ignores."""
+    lines = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
+    return [f"warning: {path} re-includes {entry} with '!{entry}'" for entry in GITIGNORE if "!" + entry in lines]
+
+
 def append_ignores(path: Path, lines: list[str]) -> None:
-    """Append ``lines`` to a .gitignore under a comment."""
-    text = path.read_text(encoding="utf-8") if path.exists() else ""
-    prefix = "" if not text or text.endswith("\n") else "\n"
-    path.write_text(
-        text + prefix + "\n# Claude Code (from claude-code-template)\n" + "\n".join(lines) + "\n", encoding="utf-8"
-    )
+    """Append ``lines`` to a .gitignore under a comment, keeping its bytes and line endings."""
+    old = path.read_bytes() if path.exists() else b""
+    end = b"\r\n" if b"\r\n" in old else b"\n"
+    block = [b"", b"# Claude Code (from claude-code-template)", *(line.encode() for line in lines), b""]
+    with path.open("ab") as handle:  # append in place: no rewrite of what is there
+        handle.write((end if old and not old.endswith(b"\n") else b"") + end.join(block))
 
 
 def run(repository: Path, root: Path, write: bool) -> list[str]:
@@ -72,23 +78,38 @@ def run(repository: Path, root: Path, write: bool) -> list[str]:
         sys.exit(f"{settings} is not valid JSON ({exc}); fix it before installing")
 
     notes: list[str] = []
-    merged = merge(current, load(root / ".claude" / "settings.json"), "", notes)
     copies = install_files.plan(root, repository, FILES)
+    template = _template_settings(root, copies, notes)
+    merged = merge(current, template, "", notes)
     ignores = missing_ignores(repository / ".gitignore")
     notes += install_files.describe(copies) + [f"add to .gitignore: {line}" for line in ignores]
+    notes += disabled_protections(merged, str(settings)) + reincluded(repository / ".gitignore")
 
-    # A link in the repository could send these two writes to a file outside it.
-    linked = [
-        name for name in (".claude/settings.json", ".gitignore") if install_files.through_link(repository, Path(name))
-    ]
-    notes += [f"skip {repository / name} (a symbolic link is in the way; merge it by hand)" for name in linked]
+    # A link in the repository could send these two writes to a file outside it; a hard
+    # link would carry the .gitignore change into another file.
+    linked = [name for name in (".claude/settings.json", ".gitignore") if _linked(repository, name)]
+    notes += [f"skip {repository / name} (a link is in the way; merge it by hand)" for name in linked]
     if write:
+        notes += install_files.apply(copies)  # the files first, so settings never name a missing hook
         if merged != current and ".claude/settings.json" not in linked:
             write_atomically(settings, merged)
-        install_files.apply(copies)
         if ignores and ".gitignore" not in linked:
             append_ignores(repository / ".gitignore", ignores)
     return notes
+
+
+def _template_settings(root: Path, copies: list[install_files.Copy], notes: list[str]) -> dict:
+    """The template's settings, without its hooks when a hook file cannot be installed as shipped."""
+    template = load(root / ".claude" / "settings.json")
+    blocked = [c.target for c in copies if c.action in ("conflict", "link") and "hooks" in c.target.parts]
+    if blocked and isinstance(template, dict) and template.pop("hooks", None) is not None:
+        notes.append(f"not registering the guard: {blocked[0]} is not the template's file; resolve it, then run again")
+    return template
+
+
+def _linked(repository: Path, name: str) -> bool:
+    path = repository / name
+    return install_files.through_link(repository, Path(name)) or (path.is_file() and path.stat().st_nlink > 1)
 
 
 def main() -> None:

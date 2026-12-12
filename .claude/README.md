@@ -40,7 +40,7 @@ python3 .template/install_project.py ../your-repo            # show what would c
 python3 .template/install_project.py ../your-repo --write    # apply it
 ```
 
-It copies `.claude/` (hooks, rules, `CLAUDE.md`, this README), merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, and nothing is written through a symbolic link.
+It copies `.claude/` (hooks, rules, `CLAUDE.md`, this README), merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, nothing is written through a link (or into a `.gitignore` that is a hard link), links inside the template are not copied, and the guard is registered in the settings only when its files were installed as shipped. It warns when the repository's settings turn hooks or the sandbox off, or its `.gitignore` re-includes a file the template ignores.
 
 ## Install the user layer (once per machine)
 
