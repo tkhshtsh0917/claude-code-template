@@ -50,10 +50,18 @@ def front_matter(text: str) -> dict[str, str] | None:
         if match:
             key = match.group(1)
             value = match.group(2).strip()
-            values[key] = "" if value in (">", ">-", "|", "|-") else value
-        elif key == "description" and line.startswith((" ", "\t")):
-            values[key] = (values[key] + " " + line.strip()).strip()
+            values[key] = "" if value in (">", ">-", "|", "|-") or value.startswith("#") else value
+        elif key and line.startswith((" ", "\t")) and not line.strip().startswith("#"):
+            # A folded description, or a block list such as tools: followed by "  - Read".
+            values[key] = (values[key] + " " + line.strip().removeprefix("- ")).strip()
     return values
+
+
+def stray_lines(text: str) -> list[str]:
+    """Indented lines before the first key, which a top-level key check would skip."""
+    lines = text[4 : text.index("\n---\n")].splitlines()
+    first_key = next((i for i, line in enumerate(lines) if _TOP_KEY.match(line)), len(lines))
+    return [line for line in lines[:first_key] if line.strip() and not line.strip().startswith("#")]
 
 
 def unsafe_plain_values(text: str) -> list[str]:
@@ -75,6 +83,7 @@ def check_file(path: Path, expected_name: str, allowed: set[str], agent: bool) -
         return [f"{path}: no front matter"]
 
     problems = [f"{path}: unknown key {key!r}" for key in sorted(set(meta) - allowed)]
+    problems += [f"{path}: line outside any key: {line.strip()!r}" for line in stray_lines(text)]
     problems += [
         f"{path}: put the value of {key!r} in quotes (YAML would misread it)" for key in unsafe_plain_values(text)
     ]
@@ -100,6 +109,7 @@ def check_rule(path: Path) -> list[str]:
     if meta is None:
         return [f"{path}: front matter is not closed with a '---' line"]
     problems = [f"{path}: unknown key {key!r} (rules take only 'paths')" for key in sorted(set(meta) - {"paths"})]
+    problems += [f"{path}: line outside any key: {line.strip()!r}" for line in stray_lines(text)]
     return problems + [f"{path}: put the value of {key!r} in quotes" for key in unsafe_plain_values(text)]
 
 

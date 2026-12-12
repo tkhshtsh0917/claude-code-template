@@ -48,6 +48,16 @@ class CheckTest(unittest.TestCase):
         self.assertIn("list their tools", problems)
         self.assertIn("name must be 'reviewer'", problems)
 
+    def test_tools_given_only_as_a_comment_are_caught_and_block_lists_pass(self) -> None:
+        commented = "---\nname: reviewer\ndescription: Reviews code.\ntools: # TODO\n---\nBody\n"
+        listed = "---\nname: reviewer\ndescription: Reviews code.\ntools:\n  - Read\n  - Grep\n---\nBody\n"
+        self.assertTrue(any("tools explicitly" in p for p in self.check({"agents/reviewer.md": commented})))
+        self.assertEqual(self.check({"agents/reviewer.md": listed}), [])
+
+    def test_indented_lines_outside_any_key_are_caught(self) -> None:
+        problems = self.check({"rules/demo.md": '---\n  path: "docs/**"\n---\nBody\n'})
+        self.assertTrue(any("line outside any key" in p for p in problems))
+
     def test_long_description_is_caught(self) -> None:
         skill = GOOD_SKILL.replace("Does a demo", "x" * 1100)
         self.assertIn("1,024", " ".join(self.check({"skills/demo/SKILL.md": skill})))
