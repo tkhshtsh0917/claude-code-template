@@ -15,3 +15,6 @@ __pycache__/
 # Caches from the template checks.
 .mypy_cache/
 .ruff_cache/
+
+# Per-project caches for uv and Hugging Face (see .claude/README.md).
+.cache/

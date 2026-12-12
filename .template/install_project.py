@@ -38,6 +38,7 @@ GITIGNORE = [
     ".claude/settings.json.bak-*",
     "CLAUDE.local.md",
     ".paper-survey/",
+    ".cache/",
     "__pycache__/",
 ]
 NEXT_STEPS = """

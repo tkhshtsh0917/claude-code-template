@@ -44,15 +44,20 @@ class MergeTest(unittest.TestCase):
 
 
 class PlatformEnvTest(unittest.TestCase):
-    def test_macos_with_a_certificate_file_gets_the_tls_workarounds(self) -> None:
+    def test_macos_gets_the_tls_workarounds(self) -> None:
         with tempfile.NamedTemporaryFile() as cert:
-            env = platform_env("Darwin", Path(cert.name))
+            env = platform_env("Darwin", {}, Path(cert.name))
         self.assertEqual(env, {"SSL_CERT_FILE": cert.name, "HF_HUB_DISABLE_XET": "1"})
 
-    def test_other_systems_or_a_missing_file_get_nothing(self) -> None:
+    def test_a_certificate_file_set_in_the_shell_is_left_alone(self) -> None:
         with tempfile.NamedTemporaryFile() as cert:
-            self.assertEqual(platform_env("Linux", Path(cert.name)), {})
-        self.assertEqual(platform_env("Darwin", Path("/nonexistent/cert.pem")), {})
+            env = platform_env("Darwin", {"SSL_CERT_FILE": "/corp/ca.pem"}, Path(cert.name))
+        self.assertEqual(env, {"HF_HUB_DISABLE_XET": "1"})
+
+    def test_other_systems_get_nothing(self) -> None:
+        with tempfile.NamedTemporaryFile() as cert:
+            self.assertEqual(platform_env("Linux", {}, Path(cert.name)), {})
+        self.assertNotIn("SSL_CERT_FILE", platform_env("Darwin", {}, Path("/nonexistent/cert.pem")))
 
 
 class ScriptTest(unittest.TestCase):
@@ -67,18 +72,6 @@ class ScriptTest(unittest.TestCase):
             target = Path(tmp) / "settings.json"
             self.assertEqual(self.run_script(target).returncode, 0)
             self.assertFalse(target.exists())
-            self.assertFalse((Path(tmp) / ".cache").exists())
-
-    def test_sandbox_cache_is_absolute_and_created(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            home = Path(tmp).resolve()
-            target = home / "settings.json"
-            self.assertEqual(self.run_script(target, "--write").returncode, 0)
-
-            cache = Path(json.loads(target.read_text())["env"]["UV_CACHE_DIR"])
-            self.assertEqual(cache, home / ".cache" / "claude-sandbox" / "uv")
-            self.assertTrue(cache.is_dir())
-            self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
 
     def test_write_keeps_a_backup_and_user_values(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -97,7 +90,12 @@ class ScriptTest(unittest.TestCase):
             hook = {"hooks": [{"type": "command", "command": "true"}]}
             target.write_text(json.dumps({"hooks": {"Stop": [hook], "PreToolUse": [hook], "SessionEnd": []}}))
             output = self.run_script(target).stdout
-            self.assertIn("existing hooks on PreToolUse, Stop are kept and run outside the sandbox", output)
+            self.assertIn("keep hooks on PreToolUse, Stop, which run outside the sandbox", output)
+
+            target.write_text(json.dumps({"hooks": [], "statusLine": {"type": "command", "command": "x"}}))
+            result = self.run_script(target)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("keep statusLine, which run outside the sandbox", result.stdout)
 
     def test_invalid_json_is_not_touched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

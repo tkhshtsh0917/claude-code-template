@@ -6,17 +6,12 @@ template says otherwise (it is reported as a conflict). Skills and agents are
 copied only where no file of that name exists. Nothing is written unless
 ``--write`` is given; then the old settings file is kept as a timestamped backup.
 
-Environment values that start with ``~/`` are written as absolute paths,
-because Claude Code does not expand ``~`` in ``env``. Those under the sandbox
-cache folder (``~/.cache/claude-sandbox``, the one home folder sandboxed
-commands may write to) are created with ``--write``, since the Linux sandbox
-ignores an ``allowWrite`` entry for a path that does not exist yet.
-
 On macOS the sandbox blocks the system's certificate service, so Python HTTP
 clients that use it (``truststore``, e.g. ``huggingface_hub``) cannot verify
 servers, and the client of Hugging Face's Xet storage fails there as well.
 There the installer also points ``SSL_CERT_FILE`` at the system's certificate
-file and turns Xet downloads off, so downloads fall back to plain HTTPS.
+file (unless your shell already sets it) and turns Xet downloads off, so
+downloads fall back to plain HTTPS.
 
 Usage:
     python3 .template/install_user.py            # show what would change
@@ -43,7 +38,6 @@ import install_files  # noqa: E402
 USER_DIR = Path(__file__).resolve().parent / "user"
 TEMPLATE = USER_DIR / "settings.json"
 DEFAULT_TARGET = Path.home() / ".claude" / "settings.json"
-SANDBOX_CACHE = "~/.cache/claude-sandbox"
 MACOS_CERT_FILE = Path("/etc/ssl/cert.pem")
 
 
@@ -70,33 +64,31 @@ def merge(current: Any, template: Any, path: str, notes: list[str]) -> Any:
     return current
 
 
-def expand_env_paths(template: dict[str, Any]) -> tuple[dict[str, Any], list[Path]]:
-    """Make ``~/`` values in ``env`` absolute; return them with the cache folders to create."""
-    env = dict(template.get("env", {}))
-    folders = []
-    for key, value in env.items():
-        if isinstance(value, str) and value.startswith("~/"):
-            env[key] = str(Path(value).expanduser())
-            if value.startswith(SANDBOX_CACHE + "/"):
-                folders.append(Path(env[key]))
-
-    return {**template, "env": env}, folders
-
-
-def hook_warning(current: dict[str, Any]) -> list[str]:
-    """Point out hooks already in the settings: they run outside the sandbox."""
-    events = sorted(event for event, entries in current.get("hooks", {}).items() if entries)
-    if not events:
+def outside_sandbox_warning(current: Any) -> list[str]:
+    """Point out settings that run commands outside the sandbox: hooks, the status line, apiKeyHelper."""
+    if not isinstance(current, dict):
         return []
-    listed = ", ".join(events)
-    return [f"note: existing hooks on {listed} are kept and run outside the sandbox; review them with /hooks"]
+    hooks = current.get("hooks")
+    events = sorted(event for event, entries in hooks.items() if entries) if isinstance(hooks, dict) else []
+    found = [f"hooks on {', '.join(events)}"] if events else []
+    found += [key for key in ("statusLine", "apiKeyHelper") if current.get(key)]
+    if not found:
+        return []
+    return [f"note: your settings keep {'; '.join(found)}, which run outside the sandbox; review what they run"]
 
 
-def platform_env(system: str, cert_file: Path = MACOS_CERT_FILE) -> dict[str, str]:
-    """Return the environment that TLS in the macOS sandbox needs; nothing elsewhere."""
-    if system != "Darwin" or not cert_file.is_file():
+def platform_env(system: str, environ: dict[str, str], cert_file: Path = MACOS_CERT_FILE) -> dict[str, str]:
+    """Return the environment that TLS in the macOS sandbox needs; nothing elsewhere.
+
+    A ``SSL_CERT_FILE`` that the shell already sets (a company proxy's CA bundle,
+    say) is left alone, because a value in the settings would replace it.
+    """
+    if system != "Darwin":
         return {}
-    return {"SSL_CERT_FILE": str(cert_file), "HF_HUB_DISABLE_XET": "1"}
+    env = {"HF_HUB_DISABLE_XET": "1"}
+    if cert_file.is_file() and "SSL_CERT_FILE" not in environ:
+        env["SSL_CERT_FILE"] = str(cert_file)
+    return env
 
 
 def load(path: Path) -> Any:
@@ -139,22 +131,18 @@ def main() -> None:
         sys.exit(f"{args.target} is not valid JSON ({exc}); fix it before merging")
 
     notes: list[str] = []
-    template, folders = expand_env_paths(load(TEMPLATE))
-    template["env"].update(platform_env(platform.system()))
+    template = load(TEMPLATE)
+    template["env"].update(platform_env(platform.system(), dict(os.environ)))
     merged = merge(current, template, "", notes)
-    missing = [folder for folder in folders if not folder.is_dir()]
-    notes += [f"create {folder}" for folder in missing]
-    notes += hook_warning(current)
+    notes += outside_sandbox_warning(current)
     copies = install_files.plan(USER_DIR, args.target.parent, ["skills", "agents"])
     notes += install_files.describe(copies)
     print("\n".join(notes) if notes else "nothing to change")
 
-    changes = merged != current or bool(missing) or any(c.action == "add" for c in copies)
+    changes = merged != current or any(c.action == "add" for c in copies)
     if args.write and changes:
         if merged != current:
             write_atomically(args.target, merged)
-        for folder in missing:
-            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         install_files.apply(copies)
         print(f"updated: {args.target.parent}")
     elif changes:
