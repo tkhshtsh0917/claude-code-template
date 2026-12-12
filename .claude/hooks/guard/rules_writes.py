@@ -15,54 +15,17 @@ import posixpath
 
 from guard.invocation import Invocation
 from guard.model import ALLOWED, Context, Verdict, ask
-from guard.paths import expand
+from guard.protected import is_protected
 
-PROJECT_FILES = (
-    ".claude/settings.json",
-    ".claude/settings.local.json",
-    ".claude/hooks",
-    ".claude/skills",
-    ".claude/agents",
-    ".claude/commands",
-    ".claude/CLAUDE.md",
-    ".claude/rules",
-    "CLAUDE.md",
-    "CLAUDE.local.md",
-    ".mcp.json",
-    ".github/workflows",
-    ".pre-commit-config.yaml",
-    "mise.toml",
-    ".mise.toml",
-    ".git/hooks",
-    ".git/config",
-)
-HOME_FILES = (
-    ".claude/settings.json",
-    ".claude.json",
-    ".claude/hooks",
-    ".claude/skills",
-    ".claude/agents",
-    ".claude/commands",
-    ".claude/CLAUDE.md",
-    ".claude/rules",
-    ".gitconfig",
-    ".config/git",
-    ".config/mise",
-    ".ssh",
-    ".zshrc",
-    ".zprofile",
-    ".bashrc",
-    ".bash_profile",
-    ".profile",
-)
 _COPIERS = frozenset(["cp", "mv", "install", "ln", "rsync"])  # the last argument is the destination
+_DOWNLOAD_OUTPUT = frozenset(["-o", "--output", "--output-document"])  # curl -o, wget -O is handled below
 _ALL_ARGUMENTS = frozenset(["tee", "truncate", "rm", "unlink", "shred"])
 
 
 def check_writes(inv: Invocation, ctx: Context) -> Verdict:
     """Ask when ``inv`` writes, moves or deletes a protected file."""
     for target in _targets(inv):
-        if _protected(target, ctx):
+        if is_protected(target, ctx):
             return ask(f"{inv.name} would change {target!r}, which controls Claude Code, git hooks or CI")
     return ALLOWED
 
@@ -82,7 +45,22 @@ def _targets(inv: Invocation) -> list[str]:
         targets += sources if inv.name == "mv" else []  # mv also removes its sources
     elif inv.name == "dd":
         targets += [arg[3:] for arg in inv.args if arg.startswith("of=")]
-    return targets
+    return targets + _attached_redirects(inv.args) + _download_outputs(inv)
+
+
+def _attached_redirects(args: tuple[str, ...]) -> list[str]:
+    """Targets of redirections written without a space (``echo hi>file``), which stay inside a word."""
+    return [arg.rsplit(">", 1)[1].lstrip("|&") for arg in args if ">" in arg[1:] and arg.rsplit(">", 1)[1]]
+
+
+def _download_outputs(inv: Invocation) -> list[str]:
+    """Files a downloader writes its output to (``curl -o f``, ``wget -O f``)."""
+    if inv.name not in ("curl", "wget"):
+        return []
+    names = set(_DOWNLOAD_OUTPUT) | ({"-O"} if inv.name == "wget" else set())
+    args = inv.args
+    found = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg in names]
+    return found + [arg.split("=", 1)[1] for arg in args if arg.startswith(("--output=", "--output-document="))]
 
 
 def _positional(args: tuple[str, ...]) -> list[str]:
@@ -110,20 +88,3 @@ def _option_value(args: tuple[str, ...], names: tuple[str, ...]) -> str:
         if arg.startswith(names[-1] + "="):
             return arg.split("=", 1)[1]
     return ""
-
-
-def _protected(raw: str, ctx: Context) -> bool:
-    """True for a protected file, a path inside one, or a folder that holds one (``rm -rf .claude``)."""
-    path = expand(raw, ctx)
-    if path is None:  # a variable or substitution: fall back to the text
-        return any(name in raw for name in PROJECT_FILES + HOME_FILES)
-
-    for root, names in ((ctx.project_dir, PROJECT_FILES), (ctx.home, HOME_FILES)):
-        root = root.rstrip("/")
-        for name in names:
-            protected = root + "/" + name
-            if path == protected or path.startswith(protected + "/"):
-                return True
-            if path.startswith(root + "/") and protected.startswith(path.rstrip("/") + "/"):
-                return True  # the root itself is left to the rules on deleting folders
-    return False
