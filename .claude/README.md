@@ -6,7 +6,7 @@ Requires Claude Code 2.1.341 or later, Python 3.9 or later, and [mise](https://m
 
 ## What is enforced and what is not
 
-Claude Code applies permission rules, hooks and the sandbox whatever the model decides; text in `CLAUDE.md` and in skills is only guidance. The layers below work together. The real boundary is the sandbox plus the deny rules; the Bash guard catches common mistakes on top of them.
+Claude Code applies permission rules, hooks and the sandbox whatever the model decides; text in `CLAUDE.md` and in skills is only guidance. The layers below work together. Most of the containment comes from the sandbox and the deny rules, and the Bash guard catches common mistakes on top of them. Claude Code's documentation says the Bash sandbox is not a security boundary on its own: it limits what commands can reach, but a command can still send anything it reads to a host you allow. Treat the setup as damage limitation and keep the allowlist short.
 
 | Layer | Where | What it does |
 | --- | --- | --- |
