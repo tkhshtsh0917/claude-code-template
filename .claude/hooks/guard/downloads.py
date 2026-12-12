@@ -14,7 +14,7 @@ from __future__ import annotations
 import posixpath
 from collections.abc import Iterable
 
-from guard.invocation import Invocation
+from guard.invocation import SHELLS, Invocation
 from guard.rules_exec import DOWNLOADERS, is_interpreter
 from guard.runners import run_command
 
@@ -93,10 +93,11 @@ def _interprets(inv: Invocation, downloaded: set[str]) -> bool:
 
 def script_argument(inv: Invocation) -> str | None:
     """The script file an interpreter runs: ``None`` when it reads standard input, ``""`` for inline code."""
+    inline = ("-c",) if inv.name in SHELLS else ("-c", "-m", "-e", "-E")  # bash -e means errexit, perl -e is code
     args = list(inv.args)
     while args:
         arg = args.pop(0)
-        if arg in ("-c", "-m", "-e", "-E"):
+        if arg in inline:
             return ""  # inline code or a module, not a file
         if arg in _VALUE_OPTIONS and args:
             args.pop(0)

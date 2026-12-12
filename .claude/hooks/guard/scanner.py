@@ -84,6 +84,7 @@ class _Scanner:
         self.paren_depth = 0
         self.groups = 0  # ( ... ) groups opened at depth 0 so far
         self.link = ""  # the && or || that joins the next command to the previous one
+        self.continued = False  # the last token was |, && or ||, so a newline does not end the list
 
     def run(self) -> list[Command]:
         while self.pos < len(self.text):
@@ -178,6 +179,9 @@ class _Scanner:
         self.buf.append(" ")
 
     def _newline(self) -> None:
+        if self.continued and not "".join(self.buf).strip():
+            self.pos += 1  # `curl x |` + newline + `sh` is still one pipeline
+            return
         self._flush(pipe=False)
         self.link = ""
         self.pos += 1
@@ -206,6 +210,7 @@ class _Scanner:
         # Parentheses do not end a pipeline: in `curl x | (bash)` the shell still reads the download.
         before = len(self.commands)
         self._flush(pipe=op in PIPES or op in "()")
+        self.continued = op in PIPES or op in ("&&", "||")
         if op in ("&&", "||"):
             self.link = op
         elif op in (";", ";;", "&"):
@@ -227,6 +232,7 @@ class _Scanner:
                 raise ParseError(str(exc)) from exc
             group = self.groups if self.paren_depth else 0
             self.commands.append(Command(words, self.pipeline, self.inner, subshell=group, link=self.link))
+            self.continued = False
 
         self.buf, self.inner = [], []
         if not pipe:
