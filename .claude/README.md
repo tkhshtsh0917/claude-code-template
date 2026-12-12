@@ -98,6 +98,46 @@ All workflows start only when you type the command. Reviewers and paper scouts r
 
 `/paper-survey` contacts the paper databases from the sandbox; their hosts are in the user settings. Set `REFS_MAILTO` to an address of your choice to use the polite pools of Crossref and OpenAlex. The match thresholds (80 confirmed, 65 probable) follow Naser (2026, arXiv 2603.03299) but are not calibrated for this implementation.
 
+## Evaluation scripts
+
+`.claude/rules/evaluation.md` sets the standards for offline evaluation, and two scripts in `.claude/skills/evaluation-design/scripts/` do the parts that should not be left to a model. They cover ranking evaluation with TREC-format qrels and runs.
+
+A suite is a folder, for example `evals/search/`, with `protocol.md` (the question, and why these measures and splits) and `protocol.json`:
+
+```json
+{
+  "primary": "nDCG@10",
+  "measures": ["nDCG@10", "R@100"],
+  "baseline": "bm25",
+  "alpha": 0.05,
+  "min_effect": 0.01,
+  "test": "randomization",
+  "dev": {"qrels": "dev.qrels"},
+  "confirm": {"qrels": "~/evaluation-holdout/search/confirm.qrels"},
+  "frozen": ["queries.dev.tsv"]
+}
+```
+
+`baseline` is the file name of the baseline run without its extension, `test` is `randomization` or `t`, `confirm` and `frozen` are optional, and a relative path starts at the suite folder.
+
+The script paths are shortened in the table.
+
+| Command | What it does |
+| --- | --- |
+| `python3 -I protocol.py lock <suite>` | Records the SHA-256 of the protocol files, the qrels and the frozen files in `protocol.lock`. A second lock needs `--revise` and is counted |
+| `python3 -I protocol.py status <suite>` | Says whether the suite is locked and which files changed since. The confirm qrels are read only with `--confirm` |
+| `uv run python compare_runs.py <suite> <run>...` | Scores the runs on the dev qrels and compares each with the baseline on the primary measure: bootstrap interval, paired test, Holm's adjustment over the systems, and "better", "worse" or "no decision" by the protocol's rule. The report is marked exploratory while the protocol is unlocked or changed |
+| `uv run python compare_runs.py <suite> <run>... --confirm` | The same on the confirm qrels. Needs an intact lock, appends every such run to `confirm-runs.jsonl` next to those qrels, and prints no per-query detail |
+
+`compare_runs.py` needs `ir-measures` and `scipy` in the project's environment (`uv add --dev ir-measures scipy`); `protocol.py` needs only Python 3.9 or later. Queries that a run does not answer score zero, and queries without a relevant document count in every mean.
+
+What holds the line, and what does not:
+
+- `lock` and `--confirm` refuse to run in a process that Claude Code started, where `CLAUDECODE` is set. That stops a slip, not a process that removes the variable. Claude Code's IDE extensions set the variable in their integrated terminal too, so run the two commands in a separate terminal.
+- Nothing in this template keeps Claude from reading the confirm qrels: the rule is guidance, and the template adds no permission or sandbox rule for them. Keep them outside the repository.
+- The lock shows that a file changed; it cannot tell why. A revision is counted, not prevented.
+- The interval is a bootstrap over queries and the test treats queries as the unit, so neither covers variation between training runs or seeds.
+
 ## Maintaining the template
 
-`mise run check` runs everything CI runs: a secret scan of the history, formatting, lint, a check of skill and agent front matter (Claude Code ignores unknown keys silently), types, and the tests on Python 3.9 and the default `python3`.
+`mise run check` runs everything CI runs: a secret scan of the history, formatting, lint, a check of skill and agent front matter (Claude Code ignores unknown keys silently), types, and the tests on Python 3.9 and the default `python3`. The run comparison is tested only in the tool environment (Python 3.13), where `ir-measures` and `scipy` are installed.

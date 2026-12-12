@@ -4,7 +4,7 @@
 Template: fill in the TODO cells, delete rows that do not apply, and keep this
 file under 200 lines. Claude Code reads it from .claude/CLAUDE.md as well as
 from a CLAUDE.md at the root; keep project facts in one of the two. Standards
-(review, ML, security, evidence) live in .claude/rules/, which Claude Code
+(review, ML, evaluation, security, evidence) live in .claude/rules/, which Claude Code
 loads like this file; personal preferences go in CLAUDE.local.md (not
 committed) or ~/.claude/CLAUDE.md.
 -->
@@ -48,4 +48,4 @@ committed) or ~/.claude/CLAUDE.md.
 
 ## Rules
 
-The standards are in `.claude/rules/`: `review.md` (every review), `ml.md` (ML and IR code), `security.md`, and `research.md` (papers and evidence). Claude Code loads them in every session, and the template's agents read them too. They are a starting point: trim and extend them for this project, and keep each file short, since every line is read in every session.
+The standards are in `.claude/rules/`: `review.md` (every review), `ml.md` (ML and IR code), `evaluation.md` (protocols, splits and claims), `security.md`, and `research.md` (papers and evidence). Claude Code loads them in every session, and the template's agents read them too. They are a starting point: trim and extend them for this project, and keep each file short, since every line is read in every session.
