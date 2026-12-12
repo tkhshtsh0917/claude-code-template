@@ -14,7 +14,7 @@ repos:
         name: personal settings, .env files and keys stay out of git
         entry: these files are personal or hold secrets; remove them from the commit
         language: fail
-        files: '(^|/)(\.claude/settings\.local\.json|CLAUDE\.local\.md|\.env(\.(?!example$|sample$)[^/]+)?|[^/]+\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)[^/]*)$'
+        files: '(^|/)(\.claude/settings\.local\.json|CLAUDE\.local\.md|\.env(\.(?!example$|sample$)[^/]+)?|[^/]+\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)(?![^/]*\.pub$)[^/]*)$'
 
       - id: claude-hook-tests
         name: tests of the Claude Code hooks

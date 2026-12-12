@@ -30,8 +30,8 @@ jobs:
 
       - name: Template checks
         run: |
-          if [ -x .template/check.sh ]; then
-            .template/check.sh
+          if [ -d .template ]; then
+            .template/check.sh  # fails if the script is missing or not executable
           else
-            echo "no .template/check.sh in this repository; nothing to check"
+            echo "no .template/ in this repository; nothing to check"
           fi

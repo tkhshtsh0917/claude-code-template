@@ -8,11 +8,12 @@ applying.
 from __future__ import annotations
 
 import json
+import re
 import unittest
 from pathlib import Path
 from typing import Any
 
-from tests.support import CLAUDE_DIR, USER_DIR
+from tests.support import CLAUDE_DIR, ROOT, USER_DIR
 
 PROTECTED = [
     ".claude/hooks",
@@ -72,6 +73,23 @@ class UserSettingsTest(unittest.TestCase):
         for host in hosts:
             with self.subTest(host=host):
                 self.assertNotRegex(host, r"(^|\.)(github|githubusercontent|huggingface|hf)\.(com|co)$")
+
+
+class PreCommitPatternTest(unittest.TestCase):
+    def setUp(self) -> None:
+        text = (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        hook = text[text.index("id: personal-or-secret-files") :]
+        self.pattern = re.compile(re.search(r"files: '(.+)'", hook).group(1))  # type: ignore[union-attr]
+
+    def test_personal_files_and_keys_are_refused(self) -> None:
+        for path in (".env", "app/.env.prod", ".claude/settings.local.json", "CLAUDE.local.md", "k.pem", "id_ed25519"):
+            with self.subTest(path=path):
+                self.assertTrue(self.pattern.search(path))
+
+    def test_examples_and_public_keys_are_allowed(self) -> None:
+        for path in (".env.example", "id_ed25519.pub", "keys/id_rsa.pub", "docs/environment.md"):
+            with self.subTest(path=path):
+                self.assertIsNone(self.pattern.search(path))
 
 
 if __name__ == "__main__":
