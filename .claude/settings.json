@@ -47,6 +47,7 @@
       "Edit(.claude/hooks/**)",
       "Edit(.claude/skills/**)",
       "Edit(.claude/agents/**)",
+      "Edit(.claude/commands/**)",
       "Edit(.claude/rules/**)",
       "Edit(.mcp.json)",
       "Edit(.github/workflows/**)",
@@ -70,7 +71,15 @@
       "denyWrite": [
         "./mise.toml",
         "./.pre-commit-config.yaml",
-        "./.github/workflows"
+        "./.github/workflows",
+        "./.claude/hooks",
+        "./.claude/skills",
+        "./.claude/agents",
+        "./.claude/commands",
+        "./.claude/rules",
+        "./.claude/CLAUDE.md",
+        "./CLAUDE.md",
+        "./CLAUDE.local.md"
       ]
     }
   },

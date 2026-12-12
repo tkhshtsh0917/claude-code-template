@@ -34,7 +34,7 @@ preferences go in CLAUDE.local.md (not committed) or ~/.claude/CLAUDE.md.
 
 ## Safety settings in this repository
 
-`.claude/settings.json` denies reading secrets and credential files, asks before `git push` and before edits to Claude Code settings, hooks, skills, agents, rules, CI workflows and tool configuration, and runs `.claude/hooks/guard_bash.py` on every Bash command. The guard catches common destructive commands (deleting the home folder, force pushes, running downloaded code, shell writes to protected files) and asks before other risky ones. The sandbox and the deny rules do most of the containing (Claude Code does not call the sandbox a security boundary on its own); the guard is a second net, and the text in this file is only guidance. See `.claude/README.md` for the limits.
+`.claude/settings.json` denies reading secrets and credential files, asks before `git push` and before edits to Claude Code settings, hooks, skills, agents, rules, CI workflows and tool configuration, keeps sandboxed commands from writing those files, and runs `.claude/hooks/guard_bash.py` on every Bash command. The guard catches common destructive commands (deleting the home folder, force pushes, running downloaded code, shell writes to protected files) and asks before other risky ones. The sandbox and the deny rules do most of the containing (Claude Code does not call the sandbox a security boundary on its own); the guard is a second net, and the text in this file is only guidance. See `.claude/README.md` for the limits.
 
 ## Workflows
 

@@ -1,0 +1,62 @@
+"""The shipped settings must keep the protections the documentation describes.
+
+The checks elsewhere only parse the JSON, so a misspelled key or a dropped
+entry would pass them while the guard or the sandbox rule quietly stopped
+applying.
+"""
+
+from __future__ import annotations
+
+import json
+import unittest
+from pathlib import Path
+from typing import Any
+
+from tests.support import CLAUDE_DIR
+
+PROTECTED = [
+    ".claude/hooks",
+    ".claude/skills",
+    ".claude/agents",
+    ".claude/commands",
+    ".claude/rules",
+    ".github/workflows",
+]
+
+
+def load(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+class ProjectSettingsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.settings = load(CLAUDE_DIR / "settings.json")
+
+    def test_the_guard_runs_on_every_shell_command_and_blocks_when_it_fails(self) -> None:
+        entries = self.settings["hooks"]["PreToolUse"]
+        guards = [hook for entry in entries for hook in entry["hooks"] if "guard_bash.py" in hook["command"]]
+        matchers = [entry["matcher"] for entry in entries if any(h in guards for h in entry["hooks"])]
+
+        self.assertEqual(len(guards), 1)
+        self.assertEqual(guards[0]["onFailure"], "block")
+        self.assertIn("Bash", matchers[0].split("|"))
+        self.assertTrue((CLAUDE_DIR / "hooks" / "guard_bash.py").is_file())
+
+    def test_protected_files_are_asked_about_and_kept_from_sandboxed_writes(self) -> None:
+        ask = self.settings["permissions"]["ask"]
+        deny_write = self.settings["sandbox"]["filesystem"]["denyWrite"]
+        for path in PROTECTED:
+            with self.subTest(path=path):
+                self.assertIn(f"Edit({path}/**)", ask)
+                self.assertIn(f"./{path}", deny_write)
+        for path in ("./.claude/CLAUDE.md", "./CLAUDE.md", "./mise.toml", "./.pre-commit-config.yaml"):
+            self.assertIn(path, deny_write)
+
+    def test_secrets_are_denied_and_bypass_mode_is_off(self) -> None:
+        deny = self.settings["permissions"]["deny"]
+        self.assertIn("Read(.env)", deny)
+        self.assertEqual(self.settings["permissions"]["disableBypassPermissionsMode"], "disable")
+
+
+if __name__ == "__main__":
+    unittest.main()
