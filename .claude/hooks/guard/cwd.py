@@ -5,7 +5,8 @@ in the untaken branch of an ``if`` or a loop. Its effect also ends with the
 subshell, pipeline or background job it ran in. Where the guard cannot tell
 whether a ``cd`` ran, it keeps both directories and judges later commands in
 each of them, so the stricter verdict wins. A ``cd`` that the shell certainly
-reaches is assumed to succeed.
+reaches is assumed to succeed. After ``popd``, ``eval``, ``source`` or ``.``,
+or a function whose body changes directory, the directory is unknown.
 """
 
 from __future__ import annotations
@@ -18,6 +19,8 @@ from guard.scanner import Command
 _OPENERS = frozenset(["if", "while", "until", "for", "select", "case"])
 _CLOSERS = frozenset(["fi", "done", "esac"])
 _MAX_CANDIDATES = 4
+_UNTRACKED = frozenset(["popd", "eval", "source", "."])  # may change directory in ways not followed here
+_DIRECTORY_CHANGERS = frozenset(["cd", "pushd", "popd"])
 
 
 class Directories:
@@ -69,6 +72,8 @@ class Directories:
                 if command.link == "&&":
                     self._skipped = _merge(self._skipped, self.current)  # skipped if the list failed before it
                 self.current = _merge(moved)
+        if _untracked(command, inv, isolated):
+            self.current = [self._base.with_cwd("")]
         if first in _CLOSERS:
             self._depth = max(0, self._depth - 1)
 
@@ -79,6 +84,19 @@ class Directories:
 
     def _begin_list(self) -> None:
         self._list_start, self._skipped, self._impure = list(self.current), [], False
+
+
+def _untracked(command: Command, inv: Invocation | None, isolated: bool) -> bool:
+    """True after a command that may change directory where this class cannot follow it.
+
+    ``f() { cd ~; }`` arrives as ``f`` and ``{ cd ~`` in one pipeline, so the body looks
+    isolated; ``function f { cd ~; }`` arrives as one command named ``function``.
+    """
+    if inv is not None and inv.name in _UNTRACKED and not isolated:
+        return True
+    first = command.words[0] if command.words else ""
+    defines_function = first == "function" or (first == "{" and isolated)
+    return defines_function and bool(_DIRECTORY_CHANGERS & set(command.words))
 
 
 def _merge(*groups: list[Context]) -> list[Context]:

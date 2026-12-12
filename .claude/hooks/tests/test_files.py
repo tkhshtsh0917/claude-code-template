@@ -72,6 +72,14 @@ class CdTest(VerdictTable):
                 (ALLOW, "cd sub && rm -rf build"),
                 (ASK, "cd $SOMEWHERE && rm -rf build"),
                 (ASK, "cd - && rm -rf build"),
+                (DENY, 'eval "cd ~"; rm -rf *'),
+                (DENY, "source <(echo cd ~); rm -rf *"),
+                (DENY, ". ./env.sh; rm -rf *"),
+                (DENY, "pushd ~; pushd /tmp/b; popd; rm -rf *"),
+                (DENY, "f(){ cd ~; }; f; rm -rf *"),
+                (DENY, "function f { cd ~; }; f; rm -rf *"),
+                (ASK, "source .venv/bin/activate; rm -rf build"),
+                (ALLOW, "source .venv/bin/activate && pytest -q"),
             ]
         )
 
