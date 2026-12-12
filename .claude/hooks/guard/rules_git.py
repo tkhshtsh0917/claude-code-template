@@ -11,7 +11,7 @@ from typing import Callable
 from guard.git_options import BUILTINS, PUSH_LONG, ambiguous, expand_long, runs_commands
 from guard.git_options import EXEC_ENV as _EXEC_ENV
 from guard.invocation import Invocation
-from guard.model import ALLOWED, Verdict, ask, deny
+from guard.model import ALLOWED, Verdict, ask, deny, strongest
 
 _GLOBAL_WITH_ARG = frozenset("-C -c --git-dir --work-tree --namespace --super-prefix --config-env".split())
 _PUSH_DESTRUCTIVE = frozenset("--force -f --mirror --delete -d --prune".split())
@@ -20,21 +20,22 @@ _HOOK_SKIP_ENV = frozenset(["SKIP", "PRE_COMMIT_ALLOW_NO_CONFIG"])
 
 
 def check_git(inv: Invocation) -> Verdict:
-    """Judge one git invocation."""
+    """Judge one git invocation: the strictest of its general checks and its subcommand's rule."""
     if inv.name != "git":
         return ALLOWED
     config, sub, args = _split(inv.args)
+    verdicts = []
     if any(runs_commands(key) for key in config):
-        return ask("git -c sets an option that can run other programs or redefine commands")
+        verdicts.append(ask("git -c sets an option that can run other programs or redefine commands"))
     if set(inv.env_names) & _EXEC_ENV or any(name.startswith("GIT_CONFIG_") for name in inv.env_names):
-        return ask("environment variables configure git to run other programs")
+        verdicts.append(ask("environment variables configure git to run other programs"))
     if sub in ("commit", "push", "merge") and _skips_hooks(sub, args, inv.env_names):
-        return ask(f"git {sub} would skip the repository's pre-commit checks")
+        verdicts.append(ask(f"git {sub} would skip the repository's pre-commit checks"))
     if sub and sub not in BUILTINS:
-        return ask(f"git {sub} is an alias or an external command, so what it runs cannot be checked")
+        verdicts.append(ask(f"git {sub} is an alias or an external command, so what it runs cannot be checked"))
 
     rule = _RULES.get(sub)
-    return rule(args) if rule else ALLOWED
+    return strongest([*verdicts, rule(args) if rule else ALLOWED])  # a deny from the rule is never lowered to ask
 
 
 def _split(args: tuple[str, ...]) -> tuple[set[str], str, tuple[str, ...]]:
