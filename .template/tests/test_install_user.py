@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import install_user  # noqa: E402
-from install_user import TEMPLATE, merge, platform_env  # noqa: E402
+from install_user import TEMPLATE, default_target, merge, platform_env  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "install_user.py"
 
@@ -62,6 +62,12 @@ class PlatformEnvTest(unittest.TestCase):
         with tempfile.NamedTemporaryFile() as cert:
             self.assertEqual(platform_env("Linux", {}, Path(cert.name)), {})
         self.assertNotIn("SSL_CERT_FILE", platform_env("Darwin", {}, Path("/nonexistent/cert.pem")))
+
+
+class TargetTest(unittest.TestCase):
+    def test_claude_config_dir_moves_the_settings_file(self) -> None:
+        self.assertEqual(default_target({"CLAUDE_CONFIG_DIR": "/cfg"}), Path("/cfg/settings.json"))
+        self.assertEqual(default_target({}), Path.home() / ".claude" / "settings.json")
 
 
 class ScriptTest(unittest.TestCase):

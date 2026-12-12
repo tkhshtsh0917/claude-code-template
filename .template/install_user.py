@@ -1,4 +1,4 @@
-"""Install the template's user layer into ~/.claude/settings.json.
+"""Install the template's user layer into ~/.claude/settings.json (or $CLAUDE_CONFIG_DIR/settings.json).
 
 The settings merge only adds: lists gain the template's missing items,
 objects gain missing keys, and a value you already set is kept even when the
@@ -31,8 +31,13 @@ from pathlib import Path
 from typing import Any
 
 TEMPLATE = Path(__file__).resolve().parent / "user" / "settings.json"
-DEFAULT_TARGET = Path.home() / ".claude" / "settings.json"
 MACOS_CERT_FILE = Path("/etc/ssl/cert.pem")
+
+
+def default_target(environ: dict[str, str]) -> Path:
+    """The user settings file Claude Code reads: under ``CLAUDE_CONFIG_DIR`` when that is set."""
+    config_dir = environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(config_dir).expanduser() if config_dir else Path.home() / ".claude") / "settings.json"
 
 
 def merge(current: Any, template: Any, path: str, notes: list[str]) -> Any:
@@ -126,7 +131,7 @@ def write_atomically(path: Path, data: Any) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--target", type=Path, default=DEFAULT_TARGET, help="settings file to update")
+    parser.add_argument("--target", type=Path, default=default_target(dict(os.environ)), help="settings file to update")
     parser.add_argument("--write", action="store_true", help="apply the changes instead of only showing them")
     args = parser.parse_args()
 

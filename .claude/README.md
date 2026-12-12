@@ -49,7 +49,7 @@ python3 .template/install_user.py            # show what would change
 python3 .template/install_user.py --write    # apply it; the old settings are backed up
 ```
 
-This merges the sandbox and credential settings into `~/.claude/settings.json` (your existing values win and are reported). Know the side effects before you apply it:
+This merges the sandbox and credential settings into `~/.claude/settings.json` (your existing values win and are reported). If you set `CLAUDE_CONFIG_DIR`, it writes `settings.json` there instead, as Claude Code reads it; the rules that name `~/.claude` (the ask rules on your settings and the guard's protected files) do not follow the variable. Know the side effects before you apply it:
 
 - `cleanupPeriodDays: 14` makes Claude Code delete session transcripts older than 14 days, including the ones you already have.
 - `sandbox.failIfUnavailable: true` makes Claude Code exit at startup where the sandbox cannot run: native Windows, and Linux without bubblewrap and socat.
