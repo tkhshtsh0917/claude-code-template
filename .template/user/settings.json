@@ -69,7 +69,11 @@
         "export.arxiv.org",
         "api.crossref.org",
         "api.openalex.org",
-        "api.semanticscholar.org"
+        "api.semanticscholar.org",
+        "huggingface.co",
+        "*.huggingface.co",
+        "hf.co",
+        "*.hf.co"
       ]
     },
     "credentials": {
@@ -111,6 +115,7 @@
     "DISABLE_ERROR_REPORTING": "1",
     "CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY": "1",
     "DISABLE_AUTOUPDATER": "1",
-    "UV_CACHE_DIR": "~/.cache/claude-sandbox/uv"
+    "UV_CACHE_DIR": "~/.cache/claude-sandbox/uv",
+    "HF_HOME": "~/.cache/claude-sandbox/huggingface"
   }
 }
