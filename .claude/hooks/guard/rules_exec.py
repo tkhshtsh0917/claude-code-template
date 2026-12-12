@@ -8,7 +8,7 @@ from __future__ import annotations
 from guard.installs import installed_packages
 from guard.invocation import SHELLS, Invocation
 from guard.model import ALLOWED, Verdict, ask, deny
-from guard.uv_run import run_command
+from guard.runners import run_command
 
 BYPASS_FLAGS = frozenset(
     [

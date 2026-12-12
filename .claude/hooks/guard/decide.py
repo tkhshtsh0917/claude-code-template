@@ -9,6 +9,7 @@ are judged. Anything that cannot be analysed asks.
 
 from __future__ import annotations
 
+import shlex
 from collections import Counter
 from collections.abc import Iterator
 from itertools import groupby
@@ -22,6 +23,7 @@ from guard.rules_files import check_files
 from guard.rules_git import check_git
 from guard.rules_publish import check_publish
 from guard.rules_writes import check_writes
+from guard.runners import runner_command
 from guard.scanner import MAX_DEPTH, PLACEHOLDER, Command, parse, substitutions
 from guard.scripts import shell_script
 
@@ -79,7 +81,7 @@ def _judge(command: Command, inv: Invocation | None, ctx: Context, depth: int, d
         return strongest(verdicts)
 
     verdicts += [check_files(inv, ctx), check_git(inv), check_publish(inv), check_exec(inv), check_writes(inv, ctx)]
-    verdicts += [_nested_script(inv, ctx, depth, downloaded), _program_name(inv)]
+    verdicts += [_nested_script(inv, ctx, depth, downloaded), _program_name(inv), _runner(inv, ctx, depth, downloaded)]
     if is_interpreter(inv.name) and _downloads(command.inner):
         verdicts.append(deny(f"{inv.name} would run code downloaded in a substitution"))
     return strongest(verdicts)
@@ -112,6 +114,14 @@ def _nested_script(inv: Invocation, ctx: Context, depth: int, downloaded: set[st
     if not script:
         return strongest([])
     return _evaluate(parse(script, depth + 1), ctx, depth + 1, downloaded)
+
+
+def _runner(inv: Invocation, ctx: Context, depth: int, downloaded: set[str]) -> Verdict:
+    """Judge the program that ``uv run``, ``mise exec`` and similar runners start, as if run directly."""
+    command = runner_command(inv.name, inv.args)
+    if not command:
+        return strongest([])
+    return _evaluate(parse(shlex.join(command), depth + 1), ctx, depth + 1, downloaded)
 
 
 def _downloads(commands: list[Command]) -> bool:

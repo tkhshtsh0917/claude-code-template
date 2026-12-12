@@ -34,6 +34,21 @@ class RemoteCodeTest(VerdictTable):
         )
 
 
+class RunnerTest(VerdictTable):
+    def test_programs_started_by_project_runners_are_judged_too(self) -> None:
+        self.check(
+            [
+                (DENY, "mise exec -- git push --force origin main"),
+                (DENY, "uv run git push --force origin main"),
+                (DENY, "mise exec -- rm -rf ~"),
+                (DENY, "uv run rm -rf ~"),
+                (DENY, "poetry run rm -rf ~"),
+                (ALLOW, "uv run pytest -q"),
+                (ALLOW, "mise exec node@22 -- node build.js"),
+            ]
+        )
+
+
 class AgentBypassTest(VerdictTable):
     def test_agents_without_checks_are_denied(self) -> None:
         self.check(

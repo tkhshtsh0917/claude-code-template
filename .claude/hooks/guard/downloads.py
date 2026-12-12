@@ -16,7 +16,7 @@ from collections.abc import Iterable
 
 from guard.invocation import Invocation
 from guard.rules_exec import DOWNLOADERS, is_interpreter
-from guard.uv_run import run_command
+from guard.runners import run_command
 
 # Options of interpreters that take the next word as their value, not as the script.
 _VALUE_OPTIONS = frozenset(["-o", "+o", "--rcfile", "--init-file", "-W", "-X"])
