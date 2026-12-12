@@ -102,4 +102,4 @@ The template ships no skills or agents: it is the setup they run in. Add the one
 
 ## Maintaining the template
 
-`mise run check` runs everything CI runs: a secret scan of the history, formatting, lint, a check of the front matter of skills, agents and rules, types, and the tests on Python 3.9 and the default `python3`.
+`mise run check` runs everything CI runs: a secret scan of the history, a check that no tracked file is a personal settings file, backup, token or key, formatting, lint, a check of the front matter of skills, agents and rules, types, and the tests on Python 3.9 and the default `python3`.

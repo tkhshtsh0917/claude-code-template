@@ -83,7 +83,9 @@ class PreCommitPatternTest(unittest.TestCase):
         self.pattern = re.compile(re.search(r"files: '(.+)'", hook).group(1))  # type: ignore[union-attr]
 
     def test_personal_files_and_keys_are_refused(self) -> None:
-        for path in (".env", "app/.env.prod", ".claude/settings.local.json", "CLAUDE.local.md", "k.pem", "id_ed25519"):
+        refused = [".env", "app/.env.prod", ".claude/settings.local.json", "CLAUDE.local.md", "k.pem", "id_ed25519"]
+        refused += [".claude/settings.json.bak-20261213-060000", ".cache/huggingface/token"]
+        for path in refused:
             with self.subTest(path=path):
                 self.assertTrue(self.pattern.search(path))
 

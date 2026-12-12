@@ -14,7 +14,7 @@ repos:
         name: personal settings, .env files and keys stay out of git
         entry: these files are personal or hold secrets; remove them from the commit
         language: fail
-        files: '(^|/)(\.claude/settings\.local\.json|CLAUDE\.local\.md|\.env(\.(?!example$|sample$)[^/]+)?|[^/]+\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)(?![^/]*\.pub$)[^/]*)$'
+        files: '(^|/)(\.claude/settings\.local\.json|\.claude/settings\.json\.bak-[^/]+|\.cache/huggingface/(token|stored_tokens)|CLAUDE\.local\.md|\.env(\.(?!example$|sample$)[^/]+)?|[^/]+\.(pem|key|p12|pfx)|id_(rsa|ed25519|ecdsa)(?![^/]*\.pub$)[^/]*)$'
 
       - id: claude-hook-tests
         name: tests of the Claude Code hooks
@@ -28,4 +28,4 @@ repos:
         entry: sh -c 'test ! -d .template/tests || python3 -I -m unittest discover -s .template/tests -t .template -q'
         language: system
         pass_filenames: false
-        files: '^\.template/'
+        files: '^(\.template/|\.claude/|\.github/|\.pre-commit-config\.yaml$)'
