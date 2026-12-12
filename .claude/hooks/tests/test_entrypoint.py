@@ -51,6 +51,12 @@ class EntrypointTest(unittest.TestCase):
         self.assertEqual(decision["permissionDecision"], "ask")
         self.assertTrue(decision["permissionDecisionReason"])
 
+    def test_powershell_commands_ask(self) -> None:
+        event = {"hook_event_name": "PreToolUse", "tool_name": "PowerShell", "tool_input": {"command": "Get-ChildItem"}}
+        code, out, _ = run_hook(event)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+
     def test_allow_is_silent(self) -> None:
         self.assertEqual(run_hook(bash_event("ls -la")), (0, "", ""))
 

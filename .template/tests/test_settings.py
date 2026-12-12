@@ -39,7 +39,7 @@ class ProjectSettingsTest(unittest.TestCase):
 
         self.assertEqual(len(guards), 1)
         self.assertEqual(guards[0]["onFailure"], "block")
-        self.assertIn("Bash", matchers[0].split("|"))
+        self.assertEqual(set(matchers[0].split("|")), {"Bash", "PowerShell"})
         self.assertTrue((CLAUDE_DIR / "hooks" / "guard_bash.py").is_file())
 
     def test_protected_files_are_asked_about_and_kept_from_sandboxed_writes(self) -> None:
