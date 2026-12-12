@@ -33,6 +33,8 @@
       "Read(~/.claude/.credentials.json)",
       "Read(~/.cache/huggingface/token)",
       "Read(~/.cache/huggingface/stored_tokens)",
+      "Read(**/.cache/huggingface/token)",
+      "Read(**/.cache/huggingface/stored_tokens)",
       "Read(~/.modal.toml)",
       "Read(~/.runpod/**)",
       "Read(~/.kaggle/**)",
