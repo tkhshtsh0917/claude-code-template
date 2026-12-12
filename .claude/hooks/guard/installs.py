@@ -121,6 +121,6 @@ def _package_names(args: tuple[str, ...]) -> list[str]:
             skip = False
         elif arg in _VALUE_OPTIONS:
             skip = True
-        elif not arg.startswith(("-", ".", "/")) and not arg.endswith(_LOCAL_SUFFIXES):
-            names.append(arg)
+        elif "://" in arg or (not arg.startswith(("-", ".", "/")) and not arg.endswith(_LOCAL_SUFFIXES)):
+            names.append(arg)  # a URL is fetched even when it ends in .tar.gz or .whl
     return names

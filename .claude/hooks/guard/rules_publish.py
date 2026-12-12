@@ -55,6 +55,10 @@ def check_publish(inv: Invocation) -> Verdict:
     args, first = inv.args, inv.args[0] if inv.args else ""
     if inv.name == "gh":
         return _gh(args)
+    if inv.name == "docker" and (
+        args[:2] == ("image", "push") or (args[:2] == ("buildx", "build") and "--push" in args)
+    ):
+        return ask("docker pushes an image to a registry")
     if (inv.name, first) in _PUBLISH or (inv.name == "hf" and args[:2] == ("repo", "create")):
         return ask(f"{inv.name} {first} publishes to a public registry")
     if inv.name in ("kubectl", "helm") and set(args) & (_KUBE_MUTATING | {"install", "upgrade", "uninstall"}):
