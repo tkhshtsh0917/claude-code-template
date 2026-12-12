@@ -93,6 +93,8 @@ class HookBypassTest(VerdictTable):
                 (ASK, "SKIP=secrets git commit -m wip"),
                 (ASK, "env PRE_COMMIT_ALLOW_NO_CONFIG=1 git commit -m wip"),
                 (ASK, "git merge --no-verify feature"),
+                (ASK, "git commit -m x --no-veri"),
+                (ASK, "git merge --no-verif feature"),
                 (ASK, "git push --no-verify origin feat"),
                 (ALLOW, "git commit -m 'fix: handle -n flag in parser'"),
                 (ALLOW, "git commit -am 'docs: update'"),

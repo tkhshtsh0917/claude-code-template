@@ -64,8 +64,10 @@ def _flags(args: tuple[str, ...]) -> set[str]:
 
 
 def _skips_hooks(sub: str, args: tuple[str, ...], env_names: tuple[str, ...]) -> bool:
-    flags = _flags(args) if sub == "commit" else {arg for arg in args if arg.startswith("--")}
-    return "--no-verify" in flags or (sub == "commit" and "-n" in flags) or bool(_HOOK_SKIP_ENV & set(env_names))
+    flags = _flags(args) if sub == "commit" else {arg.split("=", 1)[0] for arg in args if arg.startswith("--")}
+    # git accepts a unique prefix of a long option, so --no-veri means --no-verify.
+    no_verify = any(flag.startswith("--no-v") and "--no-verify".startswith(flag) for flag in flags)
+    return no_verify or (sub == "commit" and "-n" in flags) or bool(_HOOK_SKIP_ENV & set(env_names))
 
 
 def _push(args: tuple[str, ...]) -> Verdict:
