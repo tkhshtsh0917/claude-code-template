@@ -41,7 +41,7 @@ Run the script as written below (`start`, `resolve` and `check` are pre-approved
    `python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" resolve --project "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}"`
    It prints each candidate's status (`confirmed`, `probable`, `not_found`) and, for every accepted paper, the note's file name and front matter. Drop `not_found` papers. If a lookup error rather than a missing record caused `not_found`, say so to the user instead of retrying in a loop.
 
-6. **Write one note per accepted paper** with the Write tool (not a shell command, so that the edit permission rules apply) in the notes directory, under the printed file name. Start it with the printed front matter unchanged, except `read_depth`, which you set to the scout's value (`full`, `abstract` or `snippet`). Then add these sections, using only what the scouts reported:
+6. **Write one note per accepted paper** with the Write tool (not a shell command, so that the edit permission rules apply) in the notes directory, under the printed file name. Start it with the printed front matter unchanged, except `read_depth`, which you set to the scout's value (`full`, `abstract` or `snippet`). Then add these sections in the output language set in `.claude/CLAUDE.md` (or by the user), using only what the scouts reported:
    - Summary (two or three sentences)
    - Problem
    - Method
@@ -52,7 +52,7 @@ Run the script as written below (`start`, `resolve` and `check` are pre-approved
 
    For `abstract` or `snippet` depth, say what the note cannot tell. Link related notes with `[[file name without .md]]`. Write no arXiv ID or DOI that is not in a printed front matter.
 
-7. **Write the survey note** with the Write tool under the printed name: the question and date; the method (angles, databases, counts of candidates, confirmed, probable and dropped papers); the findings grouped by theme with `[[links]]` to the notes; where papers disagree; open questions; and a table of papers (link, year, status, read depth). Mark `probable` matches as such. The check requires a `[[link]]` to every accepted paper's note, and rejects links to paper notes that this survey did not verify.
+7. **Write the survey note** with the Write tool under the printed name, in the same language: the question and date; the method (angles, databases, counts of candidates, confirmed, probable and dropped papers); the findings grouped by theme with `[[links]]` to the notes; where papers disagree; open questions; and a table of papers (link, year, status, read depth). Mark `probable` matches as such. The check requires a `[[link]]` to every accepted paper's note, and rejects links to paper notes that this survey did not verify.
 
 8. **Check.**
    `python3 -I "${CLAUDE_SKILL_DIR}/scripts/refs.py" check --project "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}"`
