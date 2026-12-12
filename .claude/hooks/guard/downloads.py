@@ -1,8 +1,12 @@
 """Track files that a command line downloads, to catch ``curl -o f && sh f``.
 
-Only one command string is considered, so a download in one tool call and its
-execution in a later call is not linked here; the sandbox's network allowlist
-is what limits that case.
+A file counts as downloaded when a downloader writes it, when ``tee`` writes
+what a downloader piped to it, or when it is a copy or a rename of such a file.
+It counts as run when a program, a script interpreter or ``uv run`` gets it as
+its script, or an interpreter reads it on standard input (``bash < f``,
+``cat f | bash``). Only one command string is considered, so a download in one
+tool call and its execution in a later call is not linked here; the sandbox's
+network allowlist is what limits that case.
 """
 
 from __future__ import annotations
@@ -12,10 +16,27 @@ from collections.abc import Iterable
 
 from guard.invocation import Invocation
 from guard.rules_exec import DOWNLOADERS, is_interpreter
+from guard.uv_run import run_command
+
+# Options of interpreters that take the next word as their value, not as the script.
+_VALUE_OPTIONS = frozenset(["-o", "+o", "--rcfile", "--init-file", "-W", "-X"])
+_COPIERS = frozenset(["cp", "mv", "install", "ln"])
 
 
-def written_files(inv: Invocation, words: list[str]) -> set[str]:
-    """Basenames of files a downloader invocation writes to."""
+def written_files(inv: Invocation, words: list[str], downloaded: Iterable[str] = (), piped: bool = False) -> set[str]:
+    """Basenames of files that now hold downloaded content.
+
+    ``piped`` says that a downloader's output reaches this command through a pipe.
+    """
+    positional = [arg for arg in inv.args if not arg.startswith("-")]
+    if inv.name == "tee" and piped:
+        return {posixpath.basename(arg) for arg in positional}
+    if (
+        inv.name in _COPIERS
+        and len(positional) > 1
+        and {posixpath.basename(a) for a in positional[:-1]} & set(downloaded)
+    ):
+        return {posixpath.basename(positional[-1])}
     if inv.name not in DOWNLOADERS:
         return set()
 
@@ -52,11 +73,51 @@ def runs_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]
         return False
     if "/" in words[0] and inv.name in downloaded:
         return True  # ./install.sh
+    if inv.name == "uv" and (command := run_command(inv.args)):
+        program = Invocation(posixpath.basename(command[0]), command[1:])
+        return (
+            command[0] in downloaded or posixpath.basename(command[0]) in downloaded or _interprets(program, downloaded)
+        )
     if not is_interpreter(inv.name):
         return False
-    for arg in inv.args:  # only the script argument counts, not data files after it
+    script = script_argument(inv)
+    if script is None:
+        return bool(input_files(words) & downloaded)  # bash < install.sh
+    return posixpath.basename(script) in downloaded
+
+
+def _interprets(inv: Invocation, downloaded: set[str]) -> bool:
+    script = script_argument(inv) if is_interpreter(inv.name) else ""
+    return bool(script) and posixpath.basename(script or "") in downloaded
+
+
+def script_argument(inv: Invocation) -> str | None:
+    """The script file an interpreter runs: ``None`` when it reads standard input, ``""`` for inline code."""
+    args = list(inv.args)
+    while args:
+        arg = args.pop(0)
         if arg in ("-c", "-m", "-e", "-E"):
-            return False  # inline code or a module, not a file
-        if not arg.startswith("-"):
-            return posixpath.basename(arg) in downloaded
-    return False
+            return ""  # inline code or a module, not a file
+        if arg in _VALUE_OPTIONS and args:
+            args.pop(0)
+        elif not arg.startswith(("-", "+")):
+            return arg  # only the script argument counts, not data files after it
+    return None
+
+
+def input_files(words: list[str]) -> set[str]:
+    """Basenames of the files a command reads on standard input (``< file``)."""
+    names = set()
+    for i, word in enumerate(words):
+        if word == "<" and i + 1 < len(words):
+            names.add(words[i + 1])
+        elif word.startswith("<") and not word.startswith(("<<", "<(", "<&", "<>")) and len(word) > 1:
+            names.add(word[1:])
+    return {posixpath.basename(name) for name in names}
+
+
+def reads_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]) -> bool:
+    """True if ``inv`` passes a downloaded file's content down a pipe (``cat f |``, ``< f``)."""
+    downloaded = set(downloaded)
+    named = {posixpath.basename(arg) for arg in inv.args if not arg.startswith("-")}
+    return bool(downloaded & (input_files(words) | (named if inv.name in ("cat", "tac", "head", "tail") else set())))

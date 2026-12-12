@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from itertools import groupby
 
 from guard.cwd import Directories
-from guard.downloads import runs_downloaded, written_files
+from guard.downloads import reads_downloaded, runs_downloaded, script_argument, written_files
 from guard.invocation import SHELLS, Invocation, resolve
 from guard.model import Context, Verdict, ask, deny, strongest
 from guard.rules_exec import DOWNLOADERS, check_exec, is_interpreter
@@ -43,18 +43,29 @@ def _evaluate(commands: list[Command], ctx: Context, depth: int, downloaded: set
     verdicts = [_pipelines(commands, ctx, depth, downloaded)]
     sizes = Counter(command.pipeline for command in commands)
     directories = Directories(ctx)
+    fed: set[int] = set()  # pipelines in which an earlier stage passes on downloaded content
     for command in commands:
         contexts = directories.enter(command)
         inv = resolve(command.words)
         verdicts += [_judge(command, inv, where, depth, downloaded) for where in contexts]
         if inv is not None:
-            if runs_downloaded(inv, command.words, downloaded):
-                verdicts.append(deny(f"{inv.name} would run a file downloaded earlier in this command"))
-            downloaded |= written_files(inv, command.words)
+            verdicts.append(_downloaded_code(inv, command, downloaded, command.pipeline in fed))
+            downloaded |= written_files(inv, command.words, downloaded, piped=command.pipeline in fed)
+            if inv.name in DOWNLOADERS or reads_downloaded(inv, command.words, downloaded):
+                fed.add(command.pipeline)
 
         subshell = command.background or sizes[command.pipeline] > 1  # a cd there does not last
         directories.leave(command, inv, isolated=subshell)
     return strongest(verdicts)
+
+
+def _downloaded_code(inv: Invocation, command: Command, downloaded: set[str], piped: bool) -> Verdict:
+    """Deny running a file downloaded earlier in this command, or downloaded content piped to an interpreter."""
+    if runs_downloaded(inv, command.words, downloaded):
+        return deny(f"{inv.name} would run a file downloaded earlier in this command")
+    if piped and is_interpreter(inv.name) and script_argument(inv) is None:
+        return deny(f"{inv.name} would run downloaded content piped to it")
+    return strongest([])
 
 
 def _judge(command: Command, inv: Invocation | None, ctx: Context, depth: int, downloaded: set[str]) -> Verdict:
