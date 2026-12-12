@@ -29,6 +29,15 @@ class CheckTest(unittest.TestCase):
     def test_valid_files_pass(self) -> None:
         self.assertEqual(self.check({"agents/reviewer.md": GOOD_AGENT, "skills/demo/SKILL.md": GOOD_SKILL}), [])
 
+    def test_rules_take_only_paths_in_closed_front_matter(self) -> None:
+        good = {"rules/plain.md": "# Plain\n", "rules/py/python.md": '---\npaths:\n  - "**/*.py"\n---\n# Python\n'}
+        self.assertEqual(self.check(good), [])
+        problems = " ".join(
+            self.check({"rules/a.md": "---\npath: x\n---\n", "rules/b.md": "---\npaths:\n  - x\n# no closing line\n"})
+        )
+        self.assertIn("unknown key 'path'", problems)
+        self.assertIn("not closed", problems)
+
     def test_skill_spelling_in_an_agent_is_caught(self) -> None:
         agent = GOOD_AGENT.replace("tools: Read, Grep", "tools: Read\ndisallowed-tools: Bash")
         self.assertIn("unknown key 'disallowed-tools'", " ".join(self.check({"agents/reviewer.md": agent})))

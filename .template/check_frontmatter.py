@@ -7,11 +7,14 @@ keys, on names that do not match their folder or file, on descriptions that
 are missing or longer than the portable limit of 1,024 characters, on agents
 without an explicit ``tools`` list (an agent without one gets every tool), and
 on unquoted values that a YAML parser would reject or cut short (a colon
-followed by a space, or a ``#`` after a space). It reads the front matter
-with the standard library only, so it is a lint, not a full YAML parser.
+followed by a space, or a ``#`` after a space). Rules under ``rules/`` need
+no front matter; if they have one, ``paths`` is its only key, because a rule
+with broken front matter would quietly load in every session. It reads the
+front matter with the standard library only, so it is a lint, not a full YAML
+parser.
 
 Usage: python3 -I .template/check_frontmatter.py <dir> [<dir> ...]
-Each <dir> may contain skills/<name>/SKILL.md and agents/<name>.md.
+Each <dir> may contain skills/<name>/SKILL.md, agents/<name>.md and rules/**/*.md.
 """
 
 from __future__ import annotations
@@ -88,13 +91,27 @@ def check_file(path: Path, expected_name: str, allowed: set[str], agent: bool) -
     return problems
 
 
+def check_rule(path: Path) -> list[str]:
+    """Problems in one rule file: front matter is optional and may only set ``paths``."""
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return []
+    meta = front_matter(text)
+    if meta is None:
+        return [f"{path}: front matter is not closed with a '---' line"]
+    problems = [f"{path}: unknown key {key!r} (rules take only 'paths')" for key in sorted(set(meta) - {"paths"})]
+    return problems + [f"{path}: put the value of {key!r} in quotes" for key in unsafe_plain_values(text)]
+
+
 def check_dir(root: Path) -> list[str]:
-    """Problems in every skill and agent under ``root``."""
+    """Problems in every skill, agent and rule under ``root``."""
     problems = []
     for skill in sorted(root.glob("skills/*/SKILL.md")):
         problems += check_file(skill, skill.parent.name, SKILL_KEYS, agent=False)
     for agent in sorted(root.glob("agents/*.md")):
         problems += check_file(agent, agent.stem, AGENT_KEYS, agent=True)
+    for rule in sorted(root.glob("rules/**/*.md")):
+        problems += check_rule(rule)
     return problems
 
 

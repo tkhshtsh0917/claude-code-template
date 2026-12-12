@@ -10,7 +10,7 @@ Claude Code applies permission rules, hooks and the sandbox whatever the model d
 
 | Layer | Where | What it does |
 | --- | --- | --- |
-| Project settings | `.claude/settings.json` | Denies reading `.env` files, keys and credential stores; asks before `git push` and before edits to Claude Code settings, hooks, skills, agents, CI workflows, `mise.toml` and `.pre-commit-config.yaml`; turns off bypass mode; keeps sandboxed commands from writing `mise.toml`, `.pre-commit-config.yaml` and `.github/workflows` |
+| Project settings | `.claude/settings.json` | Denies reading `.env` files, keys and credential stores; asks before `git push` and before edits to Claude Code settings, hooks, skills, agents, rules, CI workflows, `mise.toml` and `.pre-commit-config.yaml`; turns off bypass mode; keeps sandboxed commands from writing `mise.toml`, `.pre-commit-config.yaml` and `.github/workflows` |
 | Bash guard | `.claude/hooks/guard_bash.py` | Reads each Bash command before it runs. Blocks deleting `/`, the home folder or the project's parents, force pushes (`--force`, `--mirror`, deleting remote branches), and downloads that are piped into or later run by a shell; asks before `git push --force-with-lease` and other destructive git commands, git aliases and command-running git options, publishing, package installs and runs (`uvx`, `npx`), network probes (`ping`, `dig`, `nc` and the like), and shell writes to protected files. If the hook itself fails, the command is blocked |
 | User settings | `.template/user/settings.json` → `~/.claude/settings.json` | Turns on the Bash sandbox: writes are limited to the project and temp folders, and the network to the listed hosts (package indexes, GitHub and the paper databases; not Hugging Face, see below); with `strictAllowlist`, a connection to any other host is refused in every permission mode. Hides credential files and tokens from sandboxed commands. `gh` and `docker` commands run outside the sandbox, after the normal permission checks |
 | Git hooks | `.pre-commit-config.yaml` | Scans staged changes for secrets with betterleaks and refuses personal settings, `.env` files and keys |
@@ -29,7 +29,7 @@ Limits you should know:
 
 1. Click **Use this template** on GitHub and clone the new repository.
 2. Run `mise trust && mise install && mise run setup` to install the pinned tools and the git hook.
-3. Fill in the TODO rows of `.claude/CLAUDE.md`, and replace the root `README.md` with your project's own.
+3. Fill in the TODO rows of `.claude/CLAUDE.md`, trim the standards in `.claude/rules/` to the project, and replace the root `README.md` with your project's own.
 4. `.template/` holds the template's own checks and installers. Keep it to install the user layer from this copy; otherwise delete it together with `.github/workflows/check.yml`.
 
 ## Add it to an existing repository
@@ -39,7 +39,7 @@ python3 .template/install_project.py ../your-repo            # show what would c
 python3 .template/install_project.py ../your-repo --write    # apply it
 ```
 
-It copies `.claude/` (hooks, skills, agents, `CLAUDE.md`, `review-rules.md`, this README), merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, and nothing is written through a symbolic link.
+It copies `.claude/` (hooks, skills, agents, rules, `CLAUDE.md`, this README), merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, and nothing is written through a symbolic link.
 
 ## Install the user layer (once per machine)
 
@@ -89,7 +89,7 @@ If you want Claude to call a real API in a project, open it on purpose and narro
 | Command | What it does |
 | --- | --- |
 | `/design-review <doc>` | Five read-only critics (operability, ML and data validity, API contract, security and privacy, red team) review a design document or ADR. Findings must quote the document; quotes are checked before reporting |
-| `/code-review` | Claude Code's bundled review, set to run only when you ask. It follows `CLAUDE.md`, which imports the review rules in `.claude/review-rules.md`: a starting set covering findings, changes and tests, performance claims, ML and IR code, and security, meant to be trimmed per project |
+| `/code-review` | Claude Code's bundled review, set to run only when you ask. Claude Code's documentation says it follows `CLAUDE.md`; the standards in `.claude/rules/` (review, ML and IR, security) load into the same context, a starting set meant to be trimmed per project |
 | `/ml-review [range]` | A read-only reviewer that has not seen your conversation checks numerics, leakage, metrics, sampling and evaluation claims, under the same review rules |
 | `/paper-survey <question> [dir]` | Literature survey with one note per paper. Every reference is matched to a record in arXiv, Crossref, OpenAlex or Semantic Scholar, and a Stop hook keeps the session from finishing while a note disagrees with its record |
 | `/knowledge-maintenance` | User layer. Audits an Obsidian vault (broken links, orphans, ambiguous names, empty notes, front matter) with a read-only script and applies only approved fixes. Never deletes notes |

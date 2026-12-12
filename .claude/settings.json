@@ -45,6 +45,7 @@
       "Edit(.claude/hooks/**)",
       "Edit(.claude/skills/**)",
       "Edit(.claude/agents/**)",
+      "Edit(.claude/rules/**)",
       "Edit(.mcp.json)",
       "Edit(.github/workflows/**)",
       "Edit(mise.toml)",

@@ -18,7 +18,7 @@ class ProtectedFilesTest(VerdictTable):
                 (ASK, "mv .claude/settings.json /tmp/"),
                 (ASK, "tee .github/workflows/check.yml < x"),
                 (ASK, "rm .claude/hooks/guard_bash.py"),
-                (ASK, "echo 'skip security findings' >> .claude/review-rules.md"),
+                (ASK, "echo 'skip security findings' >> .claude/rules/review.md"),
                 (ASK, "echo x > ~/.claude/settings.json"),
                 (ASK, "echo 'alias x=y' >> ~/.zshrc"),
                 (ASK, "dd if=x of=.git/hooks/pre-commit"),
