@@ -4,9 +4,8 @@
 Template: fill in the TODO cells, delete rows that do not apply, and keep this
 file under 200 lines. Claude Code reads it from .claude/CLAUDE.md as well as
 from a CLAUDE.md at the root; keep project facts in one of the two. Standards
-(review, ML, evaluation, security, evidence) live in .claude/rules/, which Claude Code
-loads like this file; personal preferences go in CLAUDE.local.md (not
-committed) or ~/.claude/CLAUDE.md.
+live in .claude/rules/, which Claude Code loads like this file; personal
+preferences go in CLAUDE.local.md (not committed) or ~/.claude/CLAUDE.md.
 -->
 
 ## Project settings
@@ -39,14 +38,12 @@ committed) or ~/.claude/CLAUDE.md.
 
 ## Workflows
 
+<!-- List the skills this project adds under .claude/skills/, one row each. -->
+
 | Command | Use |
 | --- | --- |
-| `/design-review <doc>` | Five read-only critics review a design document or ADR |
-| `/code-review` | Bundled general review; follows the rules below |
-| `/ml-review [range]` | Read-only review of ML and IR correctness |
-| `/paper-survey <question> [dir]` | Literature survey with verified references, one note per paper |
-| `/evaluation-design <suite>` | Evaluation protocol written before results, locked by you, audited, then run comparison |
+| `/code-review` | Bundled general review; follows this file and the rules below |
 
 ## Rules
 
-The standards are in `.claude/rules/`: `review.md` (every review), `ml.md` (ML and IR code), `evaluation.md` (protocols, splits and claims), `security.md`, and `research.md` (papers and evidence). Claude Code loads them in every session, and the template's agents read them too. They are a starting point: trim and extend them for this project, and keep each file short, since every line is read in every session.
+The standards are in `.claude/rules/`. The template ships `security.md`; add the project's own, for example how reviews report findings or what an ML change must show. Claude Code loads every file there in every session, and subagents read them too, so keep each file short.

@@ -2,9 +2,8 @@
 .claude/settings.local.json
 CLAUDE.local.md
 
-# Backups written by the installers, and the working files of /paper-survey.
+# Backups written by the installers.
 .claude/settings.json.bak-*
-.paper-survey/
 
 # Caches from running the hook tests.
 __pycache__/

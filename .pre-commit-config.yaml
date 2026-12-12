@@ -28,4 +28,4 @@ repos:
         entry: sh -c 'test ! -d .template/tests || python3 -I -m unittest discover -s .template/tests -t .template -q'
         language: system
         pass_filenames: false
-        files: '^(\.template/|\.claude/skills/)'
+        files: '^\.template/'

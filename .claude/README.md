@@ -29,7 +29,7 @@ Limits you should know:
 
 1. Click **Use this template** on GitHub and clone the new repository.
 2. Run `mise trust && mise install && mise run setup` to install the pinned tools and the git hook.
-3. Fill in the TODO rows of `.claude/CLAUDE.md`, trim the standards in `.claude/rules/` to the project, and replace the root `README.md` with your project's own.
+3. Fill in the TODO rows of `.claude/CLAUDE.md`, add the project's standards to `.claude/rules/`, and replace the root `README.md` with your project's own.
 4. `.template/` holds the template's own checks and installers. Keep it to install the user layer from this copy; otherwise delete it together with `.github/workflows/check.yml`.
 
 ## Add it to an existing repository
@@ -39,7 +39,7 @@ python3 .template/install_project.py ../your-repo            # show what would c
 python3 .template/install_project.py ../your-repo --write    # apply it
 ```
 
-It copies `.claude/` (hooks, skills, agents, rules, `CLAUDE.md`, this README), merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, and nothing is written through a symbolic link.
+It copies `.claude/` (hooks, rules, `CLAUDE.md`, this README), merges `.claude/settings.json` by only adding rules, and appends missing `.gitignore` entries. Existing files are kept and listed, and nothing is written through a symbolic link.
 
 ## Install the user layer (once per machine)
 
@@ -84,62 +84,15 @@ A workable split:
 
 If you want Claude to call a real API in a project, open it on purpose and narrowly: add the API's hosts to `sandbox.network.allowedDomains` in that project's `.claude/settings.local.json` (not committed), and give it a separate key for that project with a low spending limit, under a variable name that is not in the deny list (for example `MYAPP_LLM_KEY`). Do not take your everyday keys out of the deny list.
 
-## Workflows
+## Skills and agents
 
-| Command | What it does |
-| --- | --- |
-| `/design-review <doc>` | Five read-only critics (operability, ML and data validity, API contract, security and privacy, red team) review a design document or ADR. Findings must quote the document; quotes are checked before reporting |
-| `/code-review` | Claude Code's bundled review, set to run only when you ask. It follows `CLAUDE.md` and the standards in `.claude/rules/` (review, ML and IR, security; a starting set meant to be trimmed per project), which it cited by file name on a Mac with Claude Code 2.1.341. It keeps its own report format (`important` / `nit`) rather than the blocker / major / minor of `rules/review.md` |
-| `/ml-review [range]` | A read-only reviewer that has not seen your conversation checks numerics, leakage, metrics, sampling and evaluation claims, under the same review rules |
-| `/paper-survey <question> [dir]` | Literature survey with one note per paper. Every reference is matched to a record in arXiv, Crossref, OpenAlex or Semantic Scholar, and a Stop hook keeps the session from finishing while a note disagrees with its record |
-| `/evaluation-design <suite>` | Designs an offline evaluation before results are seen: question, splits, measures, baseline and decision rule, written as a protocol that you lock. A read-only auditor that has not seen your conversation checks the design for leakage, a rule fitted to results, unvalidated judges and criteria that tell nothing. See [Evaluation](#evaluation) |
-| `/knowledge-maintenance` | User layer. Audits an Obsidian vault (broken links, orphans, ambiguous names, empty notes, front matter) with a read-only script and applies only approved fixes. Never deletes notes |
+The template ships no skills or agents: it is the setup they run in. Add the ones a project needs under `.claude/skills/` and `.claude/agents/`.
 
-All workflows start only when you type the command. Reviewers, the evaluation auditor and paper scouts run as subagents with read-only or web-only tools.
-
-`/paper-survey` contacts the paper databases from the sandbox; their hosts are in the user settings. Set `REFS_MAILTO` to an address of your choice to use the polite pools of Crossref and OpenAlex. The match thresholds (80 confirmed, 65 probable) follow Naser (2026, arXiv 2603.03299) but are not calibrated for this implementation.
-
-## Evaluation
-
-`.claude/rules/evaluation.md` sets the standards for offline evaluation, `/evaluation-design` is the procedure, and two scripts in `.claude/skills/evaluation-design/scripts/` do the parts that should not be left to a model. They cover ranking evaluation with TREC-format qrels and runs.
-
-A suite is a folder, for example `evals/search/`, with `protocol.md` (the question, and why these measures and splits) and `protocol.json`:
-
-```json
-{
-  "primary": "nDCG@10",
-  "measures": ["nDCG@10", "R@100"],
-  "baseline": "bm25",
-  "alpha": 0.05,
-  "min_effect": 0.01,
-  "test": "randomization",
-  "dev": {"qrels": "dev.qrels"},
-  "confirm": {"qrels": "~/evaluation-holdout/search/confirm.qrels"},
-  "frozen": ["queries.dev.tsv"]
-}
-```
-
-`baseline` is the file name of the baseline run without its extension, `test` is `randomization` or `t`, `confirm` and `frozen` are optional, and a relative path starts at the suite folder.
-
-The script paths are shortened in the table.
-
-| Command | What it does |
-| --- | --- |
-| `python3 -I protocol.py lock <suite>` | Records the SHA-256 of the protocol files, the qrels and the frozen files in `protocol.lock`. A second lock needs `--revise` and is counted |
-| `python3 -I protocol.py status <suite>` | Says whether the suite is locked and which files changed since. The confirm qrels are read only with `--confirm` |
-| `uv run python compare_runs.py <suite> <run>...` | Scores the runs on the dev qrels and compares each with the baseline on the primary measure: bootstrap interval, paired test, Holm's adjustment over the systems, and "better", "worse" or "no decision" by the protocol's rule. The report is marked exploratory while the protocol is unlocked or changed |
-| `uv run python compare_runs.py <suite> <run>... --confirm` | The same on the confirm qrels. Needs an intact lock, appends every such run to `confirm-runs.jsonl` next to those qrels, and prints no per-query detail |
-
-`compare_runs.py` needs `ir-measures` and `scipy` in the project's environment (`uv add --dev ir-measures scipy`); `protocol.py` needs only Python 3.9 or later. Queries that a run does not answer score zero, and queries without a relevant document count in every mean.
-
-What holds the line, and what does not:
-
-- `lock` and `--confirm` refuse to run in a process that Claude Code started, where `CLAUDECODE` is set. That stops a slip, not a process that removes the variable. Claude Code's IDE extensions set the variable in their integrated terminal too, so run the two commands in a separate terminal.
-- The auditor is told not to open the confirm qrels, and the skill tells Claude the same; both are guidance.
-- Nothing in this template keeps Claude from reading the confirm qrels: the rule is guidance, and the template adds no permission or sandbox rule for them. Keep them outside the repository.
-- The lock shows that a file changed; it cannot tell why. A revision is counted, not prevented.
-- The interval is a bootstrap over queries and the test treats queries as the unit, so neither covers variation between training runs or seeds.
+- The project settings ask before Claude edits files there, and the guard asks before shell writes to them, so a change to what Claude may do shows up as a prompt.
+- Read a skill or agent from elsewhere before you add it. Its hooks run outside the sandbox with your access, and the commands it pre-approves with `allowed-tools` run without asking.
+- `.template/check_frontmatter.py` checks the front matter of skills, agents and rules: `python3 -I .template/check_frontmatter.py .claude`. Claude Code ignores unknown keys silently, so a misspelled key quietly changes what a skill or agent may do.
+- `/code-review` is bundled with Claude Code and set to run only when you ask (`skillOverrides` in the project settings). It follows `CLAUDE.md` and `.claude/rules/` (it cited rule files by name on a Mac with Claude Code 2.1.341), and keeps its own report format (`important` / `nit`).
 
 ## Maintaining the template
 
-`mise run check` runs everything CI runs: a secret scan of the history, formatting, lint, a check of skill and agent front matter (Claude Code ignores unknown keys silently), types, and the tests on Python 3.9 and the default `python3`. The run comparison is tested only in the tool environment (Python 3.13), where `ir-measures` and `scipy` are installed.
+`mise run check` runs everything CI runs: a secret scan of the history, formatting, lint, a check of the front matter of skills, agents and rules, types, and the tests on Python 3.9 and the default `python3`.

@@ -16,7 +16,6 @@ from install_project import run  # noqa: E402
 
 TEMPLATE_FILES = {
     ".claude/settings.json": json.dumps({"permissions": {"deny": ["Read(.env)"]}}),
-    ".claude/skills/demo/SKILL.md": "---\nname: demo\n---\n",
     ".claude/hooks/__pycache__/x.pyc": "cache",
     ".claude/rules/review.md": "template review rules\n",
     ".claude/CLAUDE.md": "template claude\n",
@@ -59,7 +58,6 @@ class InstallProjectTest(unittest.TestCase):
         self.assertEqual((self.repo / "README.md").read_text(), "our project\n")
         self.assertEqual((self.repo / ".claude/README.md").read_text(), "template readme\n")
         self.assertEqual((self.repo / ".claude/rules/review.md").read_text(), "template review rules\n")
-        self.assertTrue((self.repo / ".claude/skills/demo/SKILL.md").exists())
         self.assertFalse((self.repo / ".claude/hooks/__pycache__").exists())
 
         settings = json.loads((self.repo / ".claude/settings.json").read_text())

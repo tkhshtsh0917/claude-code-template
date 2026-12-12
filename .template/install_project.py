@@ -1,7 +1,6 @@
 """Install the template into an existing repository without overwriting anything.
 
-Copies the hooks, agents, skills, rules, CLAUDE.md and README.md
-under .claude/; a file that already exists, or would be written through a
+Copies the hooks, rules, CLAUDE.md and README.md under .claude/; a file that already exists, or would be written through a
 symbolic link, is kept and reported (that includes the two files below). Merges
 .claude/settings.json the way install_user.py merges user settings (only
 adds), and appends the template's .gitignore entries that are missing.
@@ -27,8 +26,6 @@ from install_user import load, merge, write_atomically  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 FILES = [
     ".claude/hooks",
-    ".claude/agents",
-    ".claude/skills",
     ".claude/CLAUDE.md",
     ".claude/rules",
     ".claude/README.md",
@@ -37,15 +34,14 @@ GITIGNORE = [
     ".claude/settings.local.json",
     ".claude/settings.json.bak-*",
     "CLAUDE.local.md",
-    ".paper-survey/",
     ".cache/",
     "__pycache__/",
 ]
 NEXT_STEPS = """
 Next steps in the repository:
 - Fill in the TODO rows of .claude/CLAUDE.md, or move them into your existing CLAUDE.md
-  (Claude Code reads both files, so keep each rule in only one). The standards in
-  .claude/rules/ load on their own; trim them for the project.
+  (Claude Code reads both files, so keep each rule in only one). Rules in
+  .claude/rules/ load on their own; add the project's standards there.
 - Start Claude Code from the repository root; .claude/README.md explains the setup.
 - Optionally copy mise.toml and .pre-commit-config.yaml from the template for the
   secret scan and the hook tests, then run `mise trust && mise install && mise run setup`.
