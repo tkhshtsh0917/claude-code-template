@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_DIR = Path(os.environ.get("TEMPLATE_CLAUDE_DIR") or ROOT / ".claude")
 PAPER_SCRIPTS = CLAUDE_DIR / "skills" / "paper-survey" / "scripts"
+EVALUATION_SCRIPTS = CLAUDE_DIR / "skills" / "evaluation-design" / "scripts"
 USER_DIR = ROOT / ".template" / "user"
 KNOWLEDGE_SCRIPTS = USER_DIR / "skills" / "knowledge-maintenance" / "scripts"
 
