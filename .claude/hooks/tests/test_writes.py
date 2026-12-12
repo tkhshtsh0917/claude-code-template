@@ -23,6 +23,12 @@ class ProtectedFilesTest(VerdictTable):
                 (ASK, "echo 'alias x=y' >> ~/.zshrc"),
                 (ASK, "dd if=x of=.git/hooks/pre-commit"),
                 (ASK, 'cp x "$PWD/.claude/hooks/guard_bash.py"'),
+                (ASK, "rm -rf .claude"),
+                (ASK, "mv .claude /tmp/old"),
+                (ASK, "cp -r /tmp/evil/.claude ."),
+                (ASK, "rm -rf .github"),
+                (ASK, "echo x >> CLAUDE.local.md"),
+                (ASK, "rm -rf ~/.claude"),
             ]
         )
 
@@ -35,5 +41,7 @@ class ProtectedFilesTest(VerdictTable):
                 (ALLOW, "cp report.md docs/"),
                 (ALLOW, "sed -n 1,5p .claude/settings.json"),
                 (ALLOW, "cat .claude/settings.json > /tmp/settings-copy.json"),
+                (ALLOW, "rm -rf build"),
+                (ALLOW, "cp notes.md ."),
             ]
         )
