@@ -11,6 +11,8 @@ _FIND_EXEC = frozenset(["-exec", "-execdir", "-ok", "-okdir"])
 _FIND_FILTERS = frozenset(
     "-name -iname -path -ipath -regex -iregex -type -newer -mtime -mmin -size -user -empty".split()
 )
+# Filters that pick files by name; the others (-type f, -user me) can still match the whole tree.
+_FIND_NAME_FILTERS = frozenset("-name -iname -path -ipath -regex -iregex".split())
 _DISKUTIL_WIPE = ("erase", "zerodisk", "securerase", "partitiondisk", "reformat")
 
 
@@ -81,7 +83,7 @@ def _find(inv: Invocation, ctx: Context) -> Verdict:
     filtered = any(word in _FIND_FILTERS for word in expression)
     verdicts = []
     for root in roots or ["."]:
-        if filtered and expand(root, ctx) == ctx.project_dir:
+        if _FIND_NAME_FILTERS & set(expression) and expand(root, ctx) == ctx.project_dir:
             continue  # e.g. find . -name '*.pyc' -delete
         verdict = judge_delete(root, ctx)
         verdicts.append(capped(verdict, Level.ASK) if filtered else verdict)

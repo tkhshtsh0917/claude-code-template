@@ -8,8 +8,10 @@ from __future__ import annotations
 
 from typing import Callable
 
+from guard.git_local import LOCAL_RULES
 from guard.git_options import BUILTINS, PUSH_LONG, ambiguous, expand_long, runs_commands
 from guard.git_options import EXEC_ENV as _EXEC_ENV
+from guard.git_options import flags as _flags
 from guard.invocation import Invocation
 from guard.model import ALLOWED, Verdict, ask, deny, strongest
 
@@ -53,17 +55,6 @@ def _split(args: tuple[str, ...]) -> tuple[set[str], str, tuple[str, ...]]:
     return config, args[i], args[i + 1 :]
 
 
-def _flags(args: tuple[str, ...]) -> set[str]:
-    """Long options as written, short option clusters split into ``-x`` flags."""
-    flags: set[str] = set()
-    for arg in args:
-        if arg.startswith("--"):
-            flags.add(arg.split("=", 1)[0])
-        elif arg.startswith("-") and len(arg) > 1:
-            flags.update("-" + letter for letter in arg[1:])
-    return flags
-
-
 def _skips_hooks(sub: str, args: tuple[str, ...], env_names: tuple[str, ...]) -> bool:
     flags = _flags(args) if sub == "commit" else {arg.split("=", 1)[0] for arg in args if arg.startswith("--")}
     # git accepts a unique prefix of a long option, so --no-veri means --no-verify.
@@ -81,46 +72,6 @@ def _push(args: tuple[str, ...]) -> Verdict:
     if flags & {"--force-with-lease", "--force-if-includes"}:
         return ask("git push --force-with-lease still rewrites remote history")
     return ask("git push publishes commits; confirm the remote and branch")
-
-
-def _reset(args: tuple[str, ...]) -> Verdict:
-    return ask("git reset --hard discards uncommitted work") if "--hard" in args else ALLOWED
-
-
-def _clean(args: tuple[str, ...]) -> Verdict:
-    flags = _flags(args)
-    if flags & {"-n", "--dry-run"} or not flags & {"-f", "--force"}:
-        return ALLOWED
-    return ask("git clean -f deletes untracked files for good")
-
-
-def _checkout(args: tuple[str, ...]) -> Verdict:
-    if "--" in args or "." in args or _flags(args) & {"-f", "--force"}:
-        return ask("git checkout of paths or with --force discards local changes")
-    values = {i + 1 for i, arg in enumerate(args) if arg in ("-b", "-B", "--orphan")}  # new branch names
-    names = [arg for i, arg in enumerate(args) if not arg.startswith("-") and i not in values]
-    # A branch takes one name; more names, or a name that looks like a file, are paths to overwrite.
-    if len(names) > 1 or any(_looks_like_file(name) for name in names):
-        return ask("git checkout of paths discards local changes to them")
-    return ALLOWED
-
-
-def _looks_like_file(name: str) -> bool:
-    base = name.rsplit("/", 1)[-1]
-    return name.startswith(("./", "../")) or ("." in base.strip(".") and not base[:1].isdigit())
-
-
-def _restore(args: tuple[str, ...]) -> Verdict:
-    flags = _flags(args)
-    if flags & {"-S", "--staged"} and not flags & {"-W", "--worktree"}:
-        return ALLOWED
-    return ask("git restore discards changes in the working tree")
-
-
-def _switch(args: tuple[str, ...]) -> Verdict:
-    if _flags(args) & {"-f", "--force", "--discard-changes", "-C", "--force-create"}:
-        return ask("git switch with force discards local changes or resets a branch")
-    return ALLOWED
 
 
 def _branch(args: tuple[str, ...]) -> Verdict:
@@ -143,10 +94,6 @@ def _config(args: tuple[str, ...]) -> Verdict:
     return ask("git config sets an option that can run other programs") if runs_commands(keys[0]) else ALLOWED
 
 
-def _stash(args: tuple[str, ...]) -> Verdict:
-    return ask("git stash drop/clear loses stashed work") if args[:1] in (("drop",), ("clear",)) else ALLOWED
-
-
 def _update_ref(args: tuple[str, ...]) -> Verdict:
     return ask("git update-ref -d deletes a ref") if "-d" in args else ALLOWED
 
@@ -160,15 +107,10 @@ def _rewrite_history(_args: tuple[str, ...]) -> Verdict:
 
 
 _RULES: dict[str, Callable[[tuple[str, ...]], Verdict]] = {
+    **LOCAL_RULES,
     "push": _push,
-    "reset": _reset,
-    "clean": _clean,
-    "checkout": _checkout,
-    "restore": _restore,
-    "switch": _switch,
     "branch": _branch,
     "config": _config,
-    "stash": _stash,
     "filter-branch": _rewrite_history,
     "filter-repo": _rewrite_history,
     "update-ref": _update_ref,

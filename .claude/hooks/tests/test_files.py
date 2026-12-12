@@ -109,6 +109,8 @@ class FindTest(VerdictTable):
                 (ASK, "find /opt/x -type f -delete"),
                 (ASK, "find . -delete"),
                 (ALLOW, "find . -name '*.pyc' -delete"),
+                (ASK, "find . -type f -delete"),
+                (ASK, "find . -type f -exec rm {} +"),
                 (ALLOW, "find build -type f -exec rm {} +"),
                 (ALLOW, "find ~ -name '*.md'"),
             ]

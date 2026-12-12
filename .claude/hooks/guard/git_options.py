@@ -82,3 +82,14 @@ def ambiguous(option: str, known: list[str], targets: frozenset[str]) -> bool:
     name = option.split("=", 1)[0]
     matches = [candidate for candidate in known if candidate.startswith(name)]
     return name.startswith("--") and len(matches) > 1 and bool(targets & set(matches))
+
+
+def flags(args: tuple[str, ...]) -> set[str]:
+    """Long options as written, short option clusters split into ``-x`` flags."""
+    flags: set[str] = set()
+    for arg in args:
+        if arg.startswith("--"):
+            flags.add(arg.split("=", 1)[0])
+        elif arg.startswith("-") and len(arg) > 1:
+            flags.update("-" + letter for letter in arg[1:])
+    return flags
