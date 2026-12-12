@@ -1,10 +1,9 @@
-"""Install the template's user layer into ~/.claude: settings, skills and agents.
+"""Install the template's user layer into ~/.claude/settings.json.
 
 The settings merge only adds: lists gain the template's missing items,
 objects gain missing keys, and a value you already set is kept even when the
-template says otherwise (it is reported as a conflict). Skills and agents are
-copied only where no file of that name exists. Nothing is written unless
-``--write`` is given; then the old settings file is kept as a timestamped backup.
+template says otherwise (it is reported as a conflict). Nothing is written
+unless ``--write`` is given; then the old settings file is kept as a timestamped backup.
 
 On macOS the sandbox blocks the system's certificate service, so Python HTTP
 clients that use it (``truststore``, e.g. ``huggingface_hub``) cannot verify
@@ -31,12 +30,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-import install_files  # noqa: E402
-
-USER_DIR = Path(__file__).resolve().parent / "user"
-TEMPLATE = USER_DIR / "settings.json"
+TEMPLATE = Path(__file__).resolve().parent / "user" / "settings.json"
 DEFAULT_TARGET = Path.home() / ".claude" / "settings.json"
 MACOS_CERT_FILE = Path("/etc/ssl/cert.pem")
 
@@ -146,17 +140,12 @@ def main() -> None:
     template["env"].update(platform_env(platform.system(), dict(os.environ)))
     merged = merge(current, template, "", notes)
     notes += cache_warning(merged) + outside_sandbox_warning(current)
-    copies = install_files.plan(USER_DIR, args.target.parent, ["skills", "agents"])
-    notes += install_files.describe(copies)
     print("\n".join(notes) if notes else "nothing to change")
 
-    changes = merged != current or any(c.action == "add" for c in copies)
-    if args.write and changes:
-        if merged != current:
-            write_atomically(args.target, merged)
-        install_files.apply(copies)
-        print(f"updated: {args.target.parent}")
-    elif changes:
+    if args.write and merged != current:
+        write_atomically(args.target, merged)
+        print(f"updated: {args.target}")
+    elif merged != current:
         print("\nrun again with --write to apply")
 
 

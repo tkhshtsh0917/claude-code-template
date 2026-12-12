@@ -61,11 +61,7 @@
         "download.pytorch.org",
         "github.com",
         "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-        "export.arxiv.org",
-        "api.crossref.org",
-        "api.openalex.org",
-        "api.semanticscholar.org"
+        "release-assets.githubusercontent.com"
       ]
     },
     "credentials": {

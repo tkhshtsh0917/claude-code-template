@@ -22,9 +22,7 @@ while IFS= read -r -d '' file; do
 done < <(find .claude .template/user -name '*.json' -print0)
 python3 -I .template/check_frontmatter.py .claude .template/user
 
-scripts=(.template/user/skills/knowledge-maintenance/scripts)
-MYPYPATH="$(IFS=:; echo "${scripts[*]}"):.template" "${run[@]}" mypy --config-file "$config" \
-  .template/*.py .template/tests "${scripts[@]}"
+MYPYPATH=.template "${run[@]}" mypy --config-file "$config" .template/*.py .template/tests
 uv run --no-project --python 3.9 python -I -m unittest discover -s .template/tests -t .template -q
 python3 -I -m unittest discover -s .template/tests -t .template -q
 

@@ -1,9 +1,8 @@
-"""Installing into an existing repository and the user layer's skills must never overwrite files."""
+"""Installing into an existing repository must never overwrite files."""
 
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -128,18 +127,6 @@ class SymlinkSettingsTest(unittest.TestCase):
 
             self.assertTrue(link.is_symlink())
             self.assertEqual(json.loads(real.read_text()), {"a": 1})
-
-
-class InstallUserFilesTest(unittest.TestCase):
-    def test_user_skills_are_copied_next_to_the_settings(self) -> None:
-        script = Path(__file__).resolve().parents[1] / "install_user.py"
-        with tempfile.TemporaryDirectory() as tmp:
-            target = Path(tmp) / "settings.json"
-            done = subprocess.run([sys.executable, "-I", str(script), "--target", str(target), "--write"],
-                                  capture_output=True, text=True, timeout=30)  # fmt: skip
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertTrue((Path(tmp) / "skills/knowledge-maintenance/SKILL.md").exists())
-            self.assertTrue((Path(tmp) / "skills/knowledge-maintenance/scripts/knowledge_audit.py").exists())
 
 
 if __name__ == "__main__":

@@ -14,7 +14,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_DIR = Path(os.environ.get("TEMPLATE_CLAUDE_DIR") or ROOT / ".claude")
 USER_DIR = ROOT / ".template" / "user"
-KNOWLEDGE_SCRIPTS = USER_DIR / "skills" / "knowledge-maintenance" / "scripts"
 
 
 def importable(directory: Path) -> None:

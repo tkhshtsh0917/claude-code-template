@@ -118,7 +118,6 @@ class ScriptTest(unittest.TestCase):
             target = Path(tmp) / "settings.json"
             stack.enter_context(mock.patch.object(install_user.platform, "system", return_value="Darwin"))
             stack.enter_context(mock.patch.object(install_user, "MACOS_CERT_FILE", Path(cert.name)))
-            stack.enter_context(mock.patch.object(install_user.install_files, "plan", return_value=[]))
             stack.enter_context(mock.patch.object(sys, "argv", ["install_user.py", "--target", str(target), "--write"]))
             stack.enter_context(mock.patch.dict(os.environ))
             stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
