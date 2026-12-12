@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from install_user import TEMPLATE, merge  # noqa: E402
+from install_user import TEMPLATE, merge, platform_env  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "install_user.py"
 
@@ -41,6 +41,18 @@ class MergeTest(unittest.TestCase):
         notes: list[str] = []
         self.assertEqual(merge(once, template, "", notes), once)
         self.assertEqual(notes, [])
+
+
+class PlatformEnvTest(unittest.TestCase):
+    def test_macos_with_a_certificate_file_gets_the_tls_workarounds(self) -> None:
+        with tempfile.NamedTemporaryFile() as cert:
+            env = platform_env("Darwin", Path(cert.name))
+        self.assertEqual(env, {"SSL_CERT_FILE": cert.name, "HF_HUB_DISABLE_XET": "1"})
+
+    def test_other_systems_or_a_missing_file_get_nothing(self) -> None:
+        with tempfile.NamedTemporaryFile() as cert:
+            self.assertEqual(platform_env("Linux", Path(cert.name)), {})
+        self.assertEqual(platform_env("Darwin", Path("/nonexistent/cert.pem")), {})
 
 
 class ScriptTest(unittest.TestCase):

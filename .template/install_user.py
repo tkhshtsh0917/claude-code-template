@@ -12,6 +12,12 @@ cache folder (``~/.cache/claude-sandbox``, the one home folder sandboxed
 commands may write to) are created with ``--write``, since the Linux sandbox
 ignores an ``allowWrite`` entry for a path that does not exist yet.
 
+On macOS the sandbox blocks the system's certificate service, so Python HTTP
+clients that use it (``truststore``, e.g. ``huggingface_hub``) cannot verify
+servers, and the client of Hugging Face's Xet storage fails there as well.
+There the installer also points ``SSL_CERT_FILE`` at the system's certificate
+file and turns Xet downloads off, so downloads fall back to plain HTTPS.
+
 Usage:
     python3 .template/install_user.py            # show what would change
     python3 .template/install_user.py --write    # apply it
@@ -22,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import shutil
 import sys
 import tempfile
@@ -37,6 +44,7 @@ USER_DIR = Path(__file__).resolve().parent / "user"
 TEMPLATE = USER_DIR / "settings.json"
 DEFAULT_TARGET = Path.home() / ".claude" / "settings.json"
 SANDBOX_CACHE = "~/.cache/claude-sandbox"
+MACOS_CERT_FILE = Path("/etc/ssl/cert.pem")
 
 
 def merge(current: Any, template: Any, path: str, notes: list[str]) -> Any:
@@ -84,6 +92,13 @@ def hook_warning(current: dict[str, Any]) -> list[str]:
     return [f"note: existing hooks on {listed} are kept and run outside the sandbox; review them with /hooks"]
 
 
+def platform_env(system: str, cert_file: Path = MACOS_CERT_FILE) -> dict[str, str]:
+    """Return the environment that TLS in the macOS sandbox needs; nothing elsewhere."""
+    if system != "Darwin" or not cert_file.is_file():
+        return {}
+    return {"SSL_CERT_FILE": str(cert_file), "HF_HUB_DISABLE_XET": "1"}
+
+
 def load(path: Path) -> Any:
     """Read a JSON file; a missing file counts as an empty object."""
     if not path.exists():
@@ -125,6 +140,7 @@ def main() -> None:
 
     notes: list[str] = []
     template, folders = expand_env_paths(load(TEMPLATE))
+    template["env"].update(platform_env(platform.system()))
     merged = merge(current, template, "", notes)
     missing = [folder for folder in folders if not folder.is_dir()]
     notes += [f"create {folder}" for folder in missing]
