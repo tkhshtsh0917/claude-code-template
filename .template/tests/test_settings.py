@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from tests.support import CLAUDE_DIR
+from tests.support import CLAUDE_DIR, USER_DIR
 
 PROTECTED = [
     ".claude/hooks",
@@ -56,6 +56,22 @@ class ProjectSettingsTest(unittest.TestCase):
         deny = self.settings["permissions"]["deny"]
         self.assertIn("Read(.env)", deny)
         self.assertEqual(self.settings["permissions"]["disableBypassPermissionsMode"], "disable")
+
+
+class UserSettingsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.sandbox = load(USER_DIR / "settings.json")["sandbox"]
+
+    def test_the_sandbox_is_required_and_the_network_is_an_allowlist(self) -> None:
+        self.assertTrue(self.sandbox["enabled"])
+        self.assertTrue(self.sandbox["failIfUnavailable"])
+        self.assertTrue(self.sandbox["network"]["strictAllowlist"])
+
+    def test_hosts_that_accept_uploads_are_left_to_each_project(self) -> None:
+        hosts = self.sandbox["network"]["allowedDomains"]
+        for host in hosts:
+            with self.subTest(host=host):
+                self.assertNotRegex(host, r"(^|\.)(github|githubusercontent|huggingface|hf)\.(com|co)$")
 
 
 if __name__ == "__main__":

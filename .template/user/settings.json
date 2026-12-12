@@ -58,10 +58,7 @@
       "allowedDomains": [
         "pypi.org",
         "files.pythonhosted.org",
-        "download.pytorch.org",
-        "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com"
+        "download.pytorch.org"
       ]
     },
     "credentials": {

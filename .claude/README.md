@@ -12,7 +12,7 @@ Claude Code applies permission rules, hooks and the sandbox whatever the model d
 | --- | --- | --- |
 | Project settings | `.claude/settings.json` | Denies reading `.env` files, keys and credential stores; asks before `git push` and before edits to Claude Code settings, hooks, skills, agents, rules, CI workflows, `mise.toml` and `.pre-commit-config.yaml`; turns off bypass mode; keeps sandboxed commands from writing those files and the `CLAUDE.md` files (`sandbox.filesystem.denyWrite`) |
 | Bash guard | `.claude/hooks/guard_bash.py` | Reads each Bash command before it runs. Blocks deleting `/`, the home folder or the project's parents, force pushes (`--force`, `--mirror`, deleting remote branches), and downloads that are piped into or later run by a shell; asks before `git push --force-with-lease` and other destructive git commands, git aliases and command-running git options, publishing, `gh` commands other than read-only ones (`gh pr view`, `gh run list`, `gh api` GETs and the like), package installs and runs (`uvx`, `npx`), network probes (`ping`, `dig`, `nc` and the like), and shell writes to protected files. If the hook itself fails, the command is blocked |
-| User settings | `.template/user/settings.json` → `~/.claude/settings.json` | Turns on the Bash sandbox: writes are limited to the project and temp folders, and the network to the listed hosts (package indexes and GitHub; not Hugging Face, see below); with `strictAllowlist`, a connection to any other host is refused in every permission mode. Hides credential files and tokens from sandboxed commands. `gh` and `docker` commands run outside the sandbox, after the normal permission checks |
+| User settings | `.template/user/settings.json` → `~/.claude/settings.json` | Turns on the Bash sandbox: writes are limited to the project and temp folders, and the network to the listed hosts (the Python package indexes; not GitHub or Hugging Face, see below); with `strictAllowlist`, a connection to any other host is refused in every permission mode. Hides credential files and tokens from sandboxed commands. `gh` and `docker` commands run outside the sandbox, after the normal permission checks |
 | Git hooks | `.pre-commit-config.yaml` | Scans staged changes for secrets with betterleaks and refuses personal settings, `.env` files and keys |
 
 Limits you should know:
@@ -55,7 +55,14 @@ This merges the sandbox and credential settings into `~/.claude/settings.json` (
 - `sandbox.failIfUnavailable: true` makes Claude Code exit at startup where the sandbox cannot run: native Windows, and Linux without bubblewrap and socat.
 - `sandbox.network.strictAllowlist: true` makes sandboxed commands fail to reach any host that is not in `sandbox.network.allowedDomains`; there is no prompt to allow it once. Every allowed host is also a way out for data (a command can upload what it reads to any of them), so add hosts per project, in `.claude/settings.local.json`, rather than to `~/.claude/settings.json`.
 - By default, sandboxed commands can write to the project, the temp folder and a few other folders, but not to caches in your home folder such as `~/.cache/uv`. `UV_CACHE_DIR=.cache/uv` is a relative path, resolved in the folder where uv runs: normally the project root, so each project gets its own uv cache inside it (running uv from a subfolder makes another cache there). A sandboxed command could tamper with that cache, but it can already change the project's `.venv` the same way, and the tampering stays in that project instead of reaching every project and the tools that run outside the sandbox. uv writes a `.gitignore` into the cache, so git ignores it. Each project downloads its packages once.
-- Hugging Face is not allowed by default. To use it in a project, add this to that project's `.claude/settings.local.json` (the template's `.gitignore` already ignores `.cache/`; add it if your project's does not):
+- GitHub is not allowed by default: a sandboxed command could push what it reads to any repository there, with a token it brings along. Sandboxed `git clone`, `git fetch` and `git pull` over HTTPS, and packages installed from GitHub, therefore fail; run them in your terminal, or allow the hosts in the project's `.claude/settings.local.json` when the project needs them:
+
+  ```json
+  { "sandbox": { "network": { "allowedDomains": ["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"] } } }
+  ```
+
+  `gh` is not affected: it runs outside the sandbox (see `excludedCommands`), and the guard asks before any `gh` command that is not read-only. The installer only adds settings, so if you installed v0.1.0 of the template, remove the three hosts from `~/.claude/settings.json` yourself.
+- Hugging Face is not allowed by default either. To use it in a project, add this to that project's `.claude/settings.local.json` (the template's `.gitignore` already ignores `.cache/`; add it if your project's does not):
 
   ```json
   {
