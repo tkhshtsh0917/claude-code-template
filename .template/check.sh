@@ -2,13 +2,16 @@
 # Run every check on the template's own code: a secret scan of the git history,
 # formatting, lint, the front matter of skills and agents, types, and the tests
 # on Python 3.9 (macOS system Python) and on the default python3.
+# The tool environment is synced from the lockfile once, up front; the checks
+# then run with --no-sync, so no check changes it along the way.
 # Usage: .template/check.sh   (from anywhere; needs the tools in mise.toml)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 config=.template/pyproject.toml
-run=(uv run --project .template --frozen)
+uv sync --project .template --frozen --quiet
+run=(uv run --project .template --frozen --no-sync)
 
 betterleaks git --redact .
 pre-commit validate-config .pre-commit-config.yaml
@@ -26,7 +29,7 @@ uv run --no-project --python 3.9 python -I -m unittest discover -s .template/tes
 python3 -I -m unittest discover -s .template/tests -t .template -q
 
 cd .claude/hooks
-uv run --project ../../.template --frozen mypy --config-file "../../$config" guard_bash.py guard tests
+uv run --project ../../.template --frozen --no-sync mypy --config-file "../../$config" guard_bash.py guard tests
 uv run --no-project --python 3.9 python -I -m unittest discover -s tests -t . -q
 python3 -m unittest discover -s tests -t . -q
 echo "all checks passed"
