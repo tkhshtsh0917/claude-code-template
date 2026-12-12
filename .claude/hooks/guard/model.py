@@ -59,6 +59,7 @@ class Context:
     cwd: str
     home: str
     temp_dirs: tuple[str, ...] = ()
+    tmpdir: str = ""  # the value of TMPDIR, when it is set
 
     def with_cwd(self, cwd: str) -> Context:
         """Return a copy after a ``cd`` to ``cwd`` (empty when unknown)."""

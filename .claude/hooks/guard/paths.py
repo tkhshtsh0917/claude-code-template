@@ -1,7 +1,7 @@
 """Judge how dangerous it is to delete a path, without touching the disk.
 
 A path is resolved against the ``Context`` (``~``, ``$HOME``, ``$PWD``,
-``$CLAUDE_PROJECT_DIR`` and temp variables are understood). Deleting inside
+``$CLAUDE_PROJECT_DIR`` and a ``$TMPDIR`` the hook saw set are understood). Deleting inside
 the project or a temp directory is allowed; deleting the project itself, its
 ``.git`` or anything else outside it asks; deleting the filesystem root, the
 home directory, a top-level directory, an ancestor of the project, or a path
@@ -19,7 +19,6 @@ from guard.scanner import PLACEHOLDER
 # ${NAME}, ${NAME:-default} and other modifiers, or $NAME.
 _LEADING_VAR = re.compile(r"^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}|([A-Za-z_][A-Za-z0-9_]*))")
 _ANY_VAR = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*|\$'[^']*'|" + PLACEHOLDER)
-TEMP_VARS = frozenset(["TMPDIR", "TMP", "TEMP"])
 GLOB = re.compile(r"[*?\[]")
 _BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")  # an innermost {a,b} list
 _RANGE = re.compile(r"\{[^{},]*\.\.[^{},]*\}")  # {1..9}
@@ -94,9 +93,9 @@ def expand(raw: str, ctx: Context) -> str | None:
 
 
 def _known_variable(name: str, ctx: Context) -> str | None:
-    values = {"HOME": ctx.home, "PWD": ctx.cwd, "CLAUDE_PROJECT_DIR": ctx.project_dir}
-    if name in TEMP_VARS and ctx.temp_dirs:
-        return ctx.temp_dirs[0]
+    # Only TMPDIR, and only when the hook saw it set: TMP or TEMP may be unset in the
+    # command's shell, where "$TMP"/* becomes /*.
+    values = {"HOME": ctx.home, "PWD": ctx.cwd, "CLAUDE_PROJECT_DIR": ctx.project_dir, "TMPDIR": ctx.tmpdir}
     return values.get(name) or None
 
 
@@ -111,15 +110,16 @@ def _judge_resolved(base: str, whole_contents: bool, raw: str, ctx: Context) -> 
     project, home = ctx.project_dir, ctx.home
     if base.count("/") <= 1 or _is_within(home, base) or _is_within(project, base, strict=True):
         return deny(f"deleting {raw!r} would remove / , the home directory or a parent of the project")
-    if any(_is_within(base, tmp, strict=True) for tmp in ctx.temp_dirs):
-        return ALLOWED
+    # The project's own checks come first: a project cloned into a temp folder is still the project.
     if base == project:
         what = "empties" if whole_contents else "deletes"
         return ask(f"{raw!r} {what} the whole project directory")
+    if _is_within(base, project, strict=True) and ".git" in base[len(project) :].split("/"):
+        return ask(f"{raw!r} deletes git history")
+    if any(_is_within(base, tmp, strict=True) for tmp in ctx.temp_dirs):
+        return ALLOWED
     if not _is_within(base, project, strict=True):
         return ask(f"{raw!r} is outside the project directory")
-    if ".git" in base[len(project) :].split("/"):
-        return ask(f"{raw!r} deletes git history")
     return ALLOWED
 
 

@@ -67,6 +67,7 @@ def _context(event: dict[str, Any]) -> Context:
         cwd=_normalize(cwd or project),
         home=_normalize(os.path.expanduser("~")),
         temp_dirs=temp_dirs,
+        tmpdir=_normalize(tmpdir) if tmpdir else "",
     )
 
 

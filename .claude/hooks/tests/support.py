@@ -10,7 +10,9 @@ from guard.model import Context, Level
 
 PROJECT = "/work/proj"
 HOME = "/home/u"
-CTX = Context(project_dir=PROJECT, cwd=PROJECT, home=HOME, temp_dirs=("/tmp/u", "/tmp", "/private/tmp"))
+CTX = Context(
+    project_dir=PROJECT, cwd=PROJECT, home=HOME, temp_dirs=("/tmp/u", "/tmp", "/private/tmp"), tmpdir="/tmp/u"
+)
 
 ALLOW, ASK, DENY = Level.ALLOW, Level.ASK, Level.DENY
 Case = tuple[Level, str]

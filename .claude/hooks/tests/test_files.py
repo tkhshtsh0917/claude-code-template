@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from tests.support import ALLOW, ASK, DENY, VerdictTable
+from dataclasses import replace
+
+from guard.model import Context
+from tests.support import ALLOW, ASK, CTX, DENY, HOME, VerdictTable
 
 
 class RmTest(VerdictTable):
@@ -59,6 +62,18 @@ class RmTest(VerdictTable):
                 (ALLOW, "rm -- -odd-name"),
                 (ALLOW, "rmdir empty"),
             ]
+        )
+
+
+class TempTest(VerdictTable):
+    def test_only_a_tmpdir_the_hook_saw_counts_as_a_temp_folder(self) -> None:
+        self.check([(DENY, 'rm -rf "$TMP"/*'), (DENY, 'rm -rf "$TEMP"/*'), (ALLOW, 'rm -rf "$TMPDIR"/build')])
+        self.check([(ASK, 'rm -rf "$TMPDIR"/build')], replace(CTX, tmpdir=""))
+
+    def test_a_project_in_a_temp_folder_keeps_its_protections(self) -> None:
+        ctx = Context(project_dir="/tmp/demo", cwd="/tmp/demo", home=HOME, temp_dirs=("/tmp",))
+        self.check(
+            [(ASK, "rm -rf .git"), (ASK, "rm -rf *"), (ALLOW, "rm -rf build"), (ALLOW, "rm -rf /tmp/other")], ctx
         )
 
 
