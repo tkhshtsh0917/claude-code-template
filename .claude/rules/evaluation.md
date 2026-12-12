@@ -1,6 +1,6 @@
 # Evaluation
 
-Standards for measuring whether a change helps. The scripts are in `.claude/skills/evaluation-design/scripts/`.
+Standards for measuring whether a change helps. `/evaluation-design` is the procedure; the scripts are in `.claude/skills/evaluation-design/scripts/`.
 
 - Protocol first: before any result is seen, write down the question, the primary measure, the baseline, the splits, the smallest difference that matters and the decision rule (`protocol.md` and `protocol.json` of the suite). The user locks them with `protocol.py lock`. Results under an unlocked or changed protocol are exploratory; say so whenever you report them.
 - Splits: develop on the dev split only. The confirm split belongs to the user: never read, list, copy or score it, and never run `protocol.py lock` or `compare_runs.py --confirm`. If a task seems to need either, stop and ask.

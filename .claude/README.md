@@ -92,15 +92,16 @@ If you want Claude to call a real API in a project, open it on purpose and narro
 | `/code-review` | Claude Code's bundled review, set to run only when you ask. It follows `CLAUDE.md` and the standards in `.claude/rules/` (review, ML and IR, security; a starting set meant to be trimmed per project), which it cited by file name on a Mac with Claude Code 2.1.341. It keeps its own report format (`important` / `nit`) rather than the blocker / major / minor of `rules/review.md` |
 | `/ml-review [range]` | A read-only reviewer that has not seen your conversation checks numerics, leakage, metrics, sampling and evaluation claims, under the same review rules |
 | `/paper-survey <question> [dir]` | Literature survey with one note per paper. Every reference is matched to a record in arXiv, Crossref, OpenAlex or Semantic Scholar, and a Stop hook keeps the session from finishing while a note disagrees with its record |
+| `/evaluation-design <suite>` | Designs an offline evaluation before results are seen: question, splits, measures, baseline and decision rule, written as a protocol that you lock. A read-only auditor that has not seen your conversation checks the design for leakage, a rule fitted to results, unvalidated judges and criteria that tell nothing. See [Evaluation](#evaluation) |
 | `/knowledge-maintenance` | User layer. Audits an Obsidian vault (broken links, orphans, ambiguous names, empty notes, front matter) with a read-only script and applies only approved fixes. Never deletes notes |
 
-All workflows start only when you type the command. Reviewers and paper scouts run as subagents with read-only or web-only tools.
+All workflows start only when you type the command. Reviewers, the evaluation auditor and paper scouts run as subagents with read-only or web-only tools.
 
 `/paper-survey` contacts the paper databases from the sandbox; their hosts are in the user settings. Set `REFS_MAILTO` to an address of your choice to use the polite pools of Crossref and OpenAlex. The match thresholds (80 confirmed, 65 probable) follow Naser (2026, arXiv 2603.03299) but are not calibrated for this implementation.
 
-## Evaluation scripts
+## Evaluation
 
-`.claude/rules/evaluation.md` sets the standards for offline evaluation, and two scripts in `.claude/skills/evaluation-design/scripts/` do the parts that should not be left to a model. They cover ranking evaluation with TREC-format qrels and runs.
+`.claude/rules/evaluation.md` sets the standards for offline evaluation, `/evaluation-design` is the procedure, and two scripts in `.claude/skills/evaluation-design/scripts/` do the parts that should not be left to a model. They cover ranking evaluation with TREC-format qrels and runs.
 
 A suite is a folder, for example `evals/search/`, with `protocol.md` (the question, and why these measures and splits) and `protocol.json`:
 
@@ -134,6 +135,7 @@ The script paths are shortened in the table.
 What holds the line, and what does not:
 
 - `lock` and `--confirm` refuse to run in a process that Claude Code started, where `CLAUDECODE` is set. That stops a slip, not a process that removes the variable. Claude Code's IDE extensions set the variable in their integrated terminal too, so run the two commands in a separate terminal.
+- The auditor is told not to open the confirm qrels, and the skill tells Claude the same; both are guidance.
 - Nothing in this template keeps Claude from reading the confirm qrels: the rule is guidance, and the template adds no permission or sandbox rule for them. Keep them outside the repository.
 - The lock shows that a file changed; it cannot tell why. A revision is counted, not prevented.
 - The interval is a bootstrap over queries and the test treats queries as the unit, so neither covers variation between training runs or seeds.

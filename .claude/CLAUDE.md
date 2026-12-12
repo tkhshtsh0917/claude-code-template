@@ -45,6 +45,7 @@ committed) or ~/.claude/CLAUDE.md.
 | `/code-review` | Bundled general review; follows the rules below |
 | `/ml-review [range]` | Read-only review of ML and IR correctness |
 | `/paper-survey <question> [dir]` | Literature survey with verified references, one note per paper |
+| `/evaluation-design <suite>` | Evaluation protocol written before results, locked by you, audited, then run comparison |
 
 ## Rules
 
