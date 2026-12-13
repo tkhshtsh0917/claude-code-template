@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from tests.support import ALLOW, ASK, DENY, VerdictTable
+from guard.decide import decide
+from tests.support import ALLOW, ASK, CTX, DENY, VerdictTable
 
 
 class RemoteCodeTest(VerdictTable):
@@ -167,3 +168,13 @@ class PublishTest(VerdictTable):
                 (ALLOW, "aws s3 ls s3://bucket"),
             ]
         )
+
+    def test_a_docker_prompt_names_the_command_without_its_options(self) -> None:
+        cases = {
+            "docker run --rm alpine true": "docker run runs",
+            "docker compose up -d": "docker compose up runs",
+            "docker -H ssh://host ps": "docker with global options runs",
+        }
+        for command, start in cases.items():
+            with self.subTest(command=command):
+                self.assertTrue(decide(command, CTX).reason.startswith(start), decide(command, CTX).reason)

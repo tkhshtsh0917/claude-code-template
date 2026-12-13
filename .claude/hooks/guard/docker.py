@@ -31,6 +31,12 @@ def judge_docker(args: tuple[str, ...]) -> Verdict:
         return ask("docker pushes an image to a registry")
     if len(args) >= 2 and args[1] in _READ_ONLY.get(args[0], frozenset()):
         return ALLOWED
-    return ask(
-        f"docker {' '.join(args[:2])} runs outside the sandbox with your access; only listing commands skip the prompt"
-    )
+    return ask(f"{_name(args)} runs outside the sandbox with your access; only listing commands skip the prompt")
+
+
+def _name(args: tuple[str, ...]) -> str:
+    """The command as a person names it, without its options: ``docker run``, ``docker compose up``."""
+    if args[0].startswith("-"):
+        return "docker with global options"
+    grouped = args[0] in _READ_ONLY and len(args) > 1 and not args[1].startswith("-")
+    return " ".join(("docker", *(args[:2] if grouped else args[:1])))
