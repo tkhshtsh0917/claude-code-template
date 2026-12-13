@@ -16,7 +16,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import install_user  # noqa: E402
-from install_user import TEMPLATE, default_target, merge, platform_env  # noqa: E402
+from install_user import RETIRED, TEMPLATE, default_target, merge, platform_env  # noqa: E402
+from settings_files import load, retired  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[1] / "install_user.py"
 
@@ -45,6 +46,26 @@ class MergeTest(unittest.TestCase):
         notes: list[str] = []
         self.assertEqual(merge(once, template, "", notes), once)
         self.assertEqual(notes, [])
+
+
+class RetiredTest(unittest.TestCase):
+    def test_values_an_earlier_version_set_are_pointed_out(self) -> None:
+        settings = {"cleanupPeriodDays": 14, "sandbox": {"network": {"allowedDomains": ["pypi.org", "github.com"]}}}
+
+        notes = "\n".join(retired(settings, load(RETIRED), "settings.json"))
+
+        self.assertIn('"github.com"', notes)
+        self.assertIn("cleanupPeriodDays has 14", notes)
+        self.assertNotIn("pypi.org", notes)
+
+    def test_other_values_and_shapes_are_left_alone(self) -> None:
+        settings = {"cleanupPeriodDays": 30, "sandbox": {"network": "off"}}
+
+        self.assertEqual(retired(settings, load(RETIRED), "settings.json"), [])
+        self.assertEqual(retired({}, load(RETIRED), "settings.json"), [])
+
+    def test_nothing_retired_is_still_in_the_template(self) -> None:
+        self.assertEqual(retired(load(TEMPLATE), load(RETIRED), "template"), [])
 
 
 class PlatformEnvTest(unittest.TestCase):

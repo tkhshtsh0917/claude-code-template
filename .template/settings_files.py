@@ -4,7 +4,8 @@ The merge only adds: objects gain missing keys, lists gain missing items, and
 a value already set is kept even when the template says otherwise (reported as
 a conflict). A list entry that names a variable or a path (``{"name": ...}``,
 ``{"path": ...}``) counts as set when an entry with that name or path exists,
-whatever its mode. A write keeps the previous file as a new backup, never
+whatever its mode. Values that an earlier template set and this one dropped are
+reported, not removed. A write keeps the previous file as a new backup, never
 replacing an existing backup or writing through a link at its name.
 """
 
@@ -73,6 +74,32 @@ def disabled_protections(settings: Any, where: str) -> list[str]:
     if isinstance(sandbox, dict) and sandbox.get("enabled") is False:
         found.append("sandbox.enabled is false, which can turn the sandbox off for this scope")
     return [f"warning: {where}: {problem}" for problem in found]
+
+
+def retired(settings: Any, entries: list[dict[str, Any]], where: str) -> list[str]:
+    """Point out values that an earlier template version set and this one no longer does.
+
+    The merge only adds, so it never takes them out. Each entry names a dotted ``path``,
+    a ``value`` (an item of the list there, or the value itself) and ``removed_in``.
+    """
+    notes = []
+    for entry in entries:
+        found = _at(settings, entry["path"])
+        value = entry["value"]
+        if (isinstance(found, list) and value in found) or (found == value and not isinstance(found, list)):
+            notes.append(
+                f"note: {where}: {entry['path']} has {json.dumps(value)}, which the template no longer sets"
+                f" (since {entry['removed_in']}); remove it unless you added it yourself"
+            )
+    return notes
+
+
+def _at(settings: Any, path: str) -> Any:
+    for key in path.split("."):
+        if not isinstance(settings, dict) or key not in settings:
+            return None
+        settings = settings[key]
+    return settings
 
 
 def load(path: Path) -> Any:

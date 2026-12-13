@@ -1,0 +1,10 @@
+[
+  { "path": "sandbox.network.allowedDomains", "value": "github.com", "removed_in": "v0.2.0" },
+  { "path": "sandbox.network.allowedDomains", "value": "objects.githubusercontent.com", "removed_in": "v0.2.0" },
+  { "path": "sandbox.network.allowedDomains", "value": "release-assets.githubusercontent.com", "removed_in": "v0.2.0" },
+  { "path": "sandbox.network.allowedDomains", "value": "export.arxiv.org", "removed_in": "v0.2.0" },
+  { "path": "sandbox.network.allowedDomains", "value": "api.crossref.org", "removed_in": "v0.2.0" },
+  { "path": "sandbox.network.allowedDomains", "value": "api.openalex.org", "removed_in": "v0.2.0" },
+  { "path": "sandbox.network.allowedDomains", "value": "api.semanticscholar.org", "removed_in": "v0.2.0" },
+  { "path": "cleanupPeriodDays", "value": 14, "removed_in": "v0.2.0" }
+]

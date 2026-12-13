@@ -3,7 +3,8 @@
 The settings merge only adds (see settings_files.py): lists gain the
 template's missing items, objects gain missing keys, and a value you already
 set is kept even when the template says otherwise (it is reported as a
-conflict). Nothing is written
+conflict); values that an earlier version set and this one dropped are pointed
+out for you to remove. Nothing is written
 unless ``--write`` is given; then the old settings file is kept as a timestamped backup.
 
 On macOS the sandbox blocks the system's certificate service, so Python HTTP
@@ -30,9 +31,10 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from settings_files import disabled_protections, load, merge, write_atomically  # noqa: E402
+from settings_files import disabled_protections, load, merge, retired, write_atomically  # noqa: E402
 
 TEMPLATE = Path(__file__).resolve().parent / "user" / "settings.json"
+RETIRED = Path(__file__).resolve().parent / "user" / "retired.json"
 MACOS_CERT_FILE = Path("/etc/ssl/cert.pem")
 
 
@@ -96,6 +98,7 @@ def main() -> None:
     template["env"].update(platform_env(platform.system(), dict(os.environ)))
     merged = merge(current, template, "", notes)
     notes += cache_warning(merged) + outside_sandbox_warning(current) + disabled_protections(current, str(args.target))
+    notes += retired(current, load(RETIRED), str(args.target))
     print("\n".join(notes) if notes else "nothing to change")
 
     if args.write and merged != current:
