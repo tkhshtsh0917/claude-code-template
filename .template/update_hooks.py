@@ -3,8 +3,9 @@
 The hooks are the template's own code: projects are not expected to change them, and an
 old copy keeps the gaps that later versions closed. So an update replaces the files that
 differ, adds the missing ones and removes the ones the template no longer has, and the
-guard's entry in the settings is registered afresh. It runs only in a git checkout whose
-hooks have no uncommitted changes, so every change shows in ``git diff`` and can be undone.
+guard's entry in the settings is registered afresh. It runs only in a git checkout that
+tracks every hook file (none ignored) and has no uncommitted changes to them, so every
+change shows in ``git diff`` and can be undone.
 """
 
 from __future__ import annotations
@@ -37,6 +38,20 @@ def problems(repository: Path) -> list[str]:
         return [f"{repository} is not a git checkout; --update needs one, so the changes can be reviewed and undone"]
     if status.stdout.strip():
         return [f"{repository / HOOKS} has uncommitted or untracked changes; commit or discard them first"]
+    return _ignored(repository)
+
+
+def _ignored(repository: Path) -> list[str]:
+    """Hook files git does not track, such as ignored ones: git status does not show them, and git could not restore them."""
+    listed = subprocess.run(
+        ["git", "-C", str(repository), "ls-files", "-z", "--", str(HOOKS)], capture_output=True, text=True
+    )
+    tracked = set(listed.stdout.split("\0"))
+    present = (repository / HOOKS).rglob("*") if (repository / HOOKS).is_dir() else []
+    for path in sorted(present):
+        relative = str(path.relative_to(repository))
+        if path.is_file() and not install_files.skipped(path) and relative not in tracked:
+            return [f"{relative} is not tracked by git (ignored or never committed), so the change could not be undone"]
     return []
 
 

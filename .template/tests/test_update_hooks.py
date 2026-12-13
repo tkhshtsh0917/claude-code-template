@@ -81,6 +81,19 @@ class UpdateTest(unittest.TestCase):
         self.assertIn("uncommitted", str(raised.exception))
         self.assertEqual((self.repo / ".claude/hooks/guard_bash.py").read_text(encoding="utf-8"), "local fix\n")
 
+    def test_ignored_hook_files_stop_it(self) -> None:
+        # git status does not show ignored files, so git could not restore them after an update.
+        (self.repo / ".gitignore").write_text(".claude/hooks/local.py\n", encoding="utf-8")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "ignore a local hook file")
+        (self.repo / ".claude/hooks/local.py").write_text("ours\n", encoding="utf-8")
+
+        with self.assertRaises(SystemExit) as raised:
+            run(self.repo, self.template, write=True, update=True)
+
+        self.assertIn("not tracked by git", str(raised.exception))
+        self.assertTrue((self.repo / ".claude/hooks/local.py").exists())
+
     def test_it_needs_a_git_checkout(self) -> None:
         plain = self.repo.parent / "plain"
         write_tree(plain, {".claude/hooks/guard_bash.py": "old guard\n"})
