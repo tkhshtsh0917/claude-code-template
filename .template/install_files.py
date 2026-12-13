@@ -22,7 +22,7 @@ class Copy:
 
     source: Path
     target: Path
-    action: str  # "add", "same", "conflict", "link" (a link at the target) or "source link"
+    action: str  # "add", "same", "conflict", "link" (a link at the target), "source link" or "replace"
     root: Path = Path("/")  # the target root, from which links are looked for again when copying
 
 
@@ -34,7 +34,7 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
         files = [base] if base.is_file() else sorted(p for p in base.rglob("*") if p.is_file())
         for source in files:
             relative = source.relative_to(source_root)
-            if _SKIP & set(relative.parts):
+            if skipped(relative):
                 continue
             target = target_root / relative
             if through_link(source_root, source.relative_to(source_root)):
@@ -49,6 +49,11 @@ def plan(source_root: Path, target_root: Path, names: Iterable[str]) -> list[Cop
                 action = "conflict"
             copies.append(Copy(source, target, action, target_root))
     return copies
+
+
+def skipped(path: Path) -> bool:
+    """True for caches and other files that are never copied (``__pycache__``, ``.DS_Store``)."""
+    return bool(_SKIP & set(path.parts))
 
 
 def through_link(root: Path, relative: Path) -> bool:

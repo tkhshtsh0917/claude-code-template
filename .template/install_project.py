@@ -4,11 +4,13 @@ Copies the hooks, rules, CLAUDE.md and README.md under .claude/; a file that alr
 symbolic link, is kept and reported (that includes the two files below). Merges
 .claude/settings.json the way install_user.py merges user settings (only
 adds), and appends the template's .gitignore entries that are missing.
-Nothing is written unless ``--write`` is given.
+Nothing is written unless ``--write`` is given. With ``--update``, .claude/hooks/ is
+made the template's (see update_hooks.py); the other files are kept as before.
 
 Usage:
-    python3 .template/install_project.py <repository>            # show what would change
-    python3 .template/install_project.py <repository> --write    # apply it
+    python3 .template/install_project.py <repository>                     # show what would change
+    python3 .template/install_project.py <repository> --write             # apply it
+    python3 .template/install_project.py <repository> --update --write    # also replace .claude/hooks/
 """
 
 from __future__ import annotations
@@ -21,6 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_files  # noqa: E402
+import update_hooks  # noqa: E402
 from settings_files import disabled_protections, load, merge, write_atomically  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,7 +72,7 @@ def append_ignores(path: Path, lines: list[str]) -> None:
         handle.write((end if old and not old.endswith(b"\n") else b"") + end.join(block))
 
 
-def run(repository: Path, root: Path, write: bool) -> list[str]:
+def run(repository: Path, root: Path, write: bool, update: bool = False) -> list[str]:
     """Plan the installation of ``root`` into ``repository``; apply it when ``write``."""
     settings = repository / ".claude" / "settings.json"
     try:
@@ -78,11 +81,20 @@ def run(repository: Path, root: Path, write: bool) -> list[str]:
         sys.exit(f"{settings} is not valid JSON ({exc}); fix it before installing")
 
     notes: list[str] = []
-    copies = install_files.plan(root, repository, FILES)
+    copies, base = install_files.plan(root, repository, FILES), current
+    extra: list[Path] = []
+    if update:
+        refused = update_hooks.problems(repository)
+        if refused:
+            sys.exit(f"cannot update: {refused[0]}")
+        copies, extra = update_hooks.plan(copies, repository, root)
+        base = update_hooks.without_guard(current)
+        notes += ["replace the guard's entry in hooks.PreToolUse"] if base != current else []
     template = _template_settings(root, copies, notes)
-    merged = merge(current, template, "", notes)
+    merged = merge(base, template, "", notes)
     ignores = missing_ignores(repository / ".gitignore")
-    notes += install_files.describe(copies) + [f"add to .gitignore: {line}" for line in ignores]
+    notes += install_files.describe(copies) + update_hooks.describe(copies, extra)
+    notes += [f"add to .gitignore: {line}" for line in ignores]
     notes += disabled_protections(merged, str(settings)) + reincluded(repository / ".gitignore")
 
     # A link in the repository could send these two writes to a file outside it; a hard
@@ -91,6 +103,7 @@ def run(repository: Path, root: Path, write: bool) -> list[str]:
     notes += [f"skip {repository / name} (a link is in the way; merge it by hand)" for name in linked]
     if write:
         notes += install_files.apply(copies)  # the files first, so settings never name a missing hook
+        update_hooks.apply(copies, extra)
         if merged != current and ".claude/settings.json" not in linked:
             write_atomically(settings, merged)
         if ignores and ".gitignore" not in linked:
@@ -103,7 +116,10 @@ def _template_settings(root: Path, copies: list[install_files.Copy], notes: list
     template = load(root / ".claude" / "settings.json")
     blocked = [c.target for c in copies if c.action in ("conflict", "link") and "hooks" in c.target.parts]
     if blocked and isinstance(template, dict) and template.pop("hooks", None) is not None:
-        notes.append(f"not registering the guard: {blocked[0]} is not the template's file; resolve it, then run again")
+        notes.append(
+            f"not registering the guard: {blocked[0]} is not the template's file; run again with --update"
+            " to replace .claude/hooks/ with this version's (needs a git checkout without changes there)"
+        )
     return template
 
 
@@ -116,12 +132,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("repository", type=Path)
     parser.add_argument("--write", action="store_true", help="apply the changes instead of only showing them")
+    parser.add_argument("--update", action="store_true", help="replace .claude/hooks/ with the template's version")
     args = parser.parse_args()
     repository = args.repository.resolve()
     if not repository.is_dir() or repository == ROOT:
         sys.exit(f"{repository} is not a separate existing directory")
 
-    notes = run(repository, ROOT, args.write)
+    notes = run(repository, ROOT, args.write, args.update)
     print("\n".join(notes) if notes else "nothing to change")
     if args.write and notes:
         print(f"updated: {repository}{NEXT_STEPS}")
