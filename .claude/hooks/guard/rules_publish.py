@@ -5,6 +5,7 @@ visible to others or hard to undo, even when it is exactly what the user wants.
 
 from __future__ import annotations
 
+from guard.docker import judge_docker
 from guard.invocation import Invocation
 from guard.model import ALLOWED, Verdict, ask
 
@@ -38,7 +39,6 @@ _PUBLISH = frozenset(
         ("uv", "publish"),
         ("poetry", "publish"),
         ("twine", "upload"),
-        ("docker", "push"),
         ("hf", "upload"),
         ("huggingface-cli", "upload"),
         ("gem", "push"),
@@ -55,10 +55,8 @@ def check_publish(inv: Invocation) -> Verdict:
     args, first = inv.args, inv.args[0] if inv.args else ""
     if inv.name == "gh":
         return _gh(args)
-    if inv.name == "docker" and (
-        args[:2] == ("image", "push") or (args[:2] == ("buildx", "build") and "--push" in args)
-    ):
-        return ask("docker pushes an image to a registry")
+    if inv.name == "docker":
+        return judge_docker(args)
     if (inv.name, first) in _PUBLISH or (inv.name == "hf" and args[:2] == ("repo", "create")):
         return ask(f"{inv.name} {first} publishes to a public registry")
     if inv.name in ("kubectl", "helm") and set(args) & (_KUBE_MUTATING | {"install", "upgrade", "uninstall"}):
