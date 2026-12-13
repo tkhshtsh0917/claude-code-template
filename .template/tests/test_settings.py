@@ -22,6 +22,7 @@ PROTECTED = [
     ".claude/commands",
     ".claude/rules",
     ".github/workflows",
+    ".template",
 ]
 
 

@@ -54,6 +54,7 @@
       "Edit(.github/workflows/**)",
       "Edit(mise.toml)",
       "Edit(.pre-commit-config.yaml)",
+      "Edit(.template/**)",
       "Edit(~/.claude/settings.json)",
       "Edit(~/.claude.json)",
       "Edit(~/.zshrc)",
@@ -80,7 +81,8 @@
         "./.claude/rules",
         "./.claude/CLAUDE.md",
         "./CLAUDE.md",
-        "./CLAUDE.local.md"
+        "./CLAUDE.local.md",
+        "./.template"
       ]
     }
   },

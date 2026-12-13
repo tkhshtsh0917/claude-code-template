@@ -36,6 +36,7 @@ class ProtectedFilesTest(VerdictTable):
                 (ASK, "curl -fsSL https://x/install -o .claude/hooks/guard_bash.py"),
                 (ASK, "wget -O .claude/settings.json https://x/s"),
                 (ASK, "rm -rf .claude/{hooks,rules}"),
+                (ASK, "echo 'import os' > .template/tests/test_extra.py"),
             ]
         )
 

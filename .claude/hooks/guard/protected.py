@@ -1,4 +1,4 @@
-"""The files and folders that control Claude Code, git hooks or CI, and how a path is matched against them.
+"""The files and folders that control Claude Code, git hooks or CI (or run from them), and how a path is matched against them.
 
 A path counts when it is one of them, lies inside one, or is a folder that holds one. They are
 looked for under the project, under the checkout a command runs in when that is another one (a
@@ -24,6 +24,7 @@ PROJECT_FILES = (
     ".mcp.json",
     ".github/workflows",
     ".pre-commit-config.yaml",
+    ".template",
     "mise.toml",
     ".mise.toml",
     ".git/hooks",
