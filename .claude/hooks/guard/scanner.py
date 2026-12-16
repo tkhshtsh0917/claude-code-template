@@ -203,6 +203,8 @@ class _Scanner:
                 self.pos += len(op)
                 return
 
+        if text[pos] in "<>" and _ends_word("".join(self.buf)):
+            self.buf.append(" ")  # `curl x>f` is `curl x` writing to `f`, as the shell reads it
         self.buf.append(text[pos])
         self.pos += 1
 
@@ -237,3 +239,14 @@ class _Scanner:
         self.buf, self.inner = [], []
         if not pipe:
             self.pipeline += 1
+
+
+def _ends_word(before: str) -> bool:
+    """True if a ``<`` or ``>`` after ``before`` ends a word rather than continuing a redirect.
+
+    ``2>``, ``>>`` and ``<>`` keep their prefix: a file descriptor number or the operator itself.
+    """
+    if not before or before[-1].isspace():
+        return False
+    last = before.split()[-1]
+    return not (last.isdigit() or last[-1] in "<>&")

@@ -18,6 +18,7 @@ from guard.cwd import Directories
 from guard.downloads import reads_downloaded, runs_downloaded, script_argument, written_files
 from guard.invocation import SHELLS, Invocation, resolve
 from guard.model import Context, Verdict, ask, deny, strongest
+from guard.paths import expand
 from guard.rules_exec import DOWNLOADERS, check_exec, is_interpreter
 from guard.rules_files import check_files
 from guard.rules_git import check_git
@@ -49,7 +50,8 @@ def _evaluate(commands: list[Command], ctx: Context, depth: int, downloaded: set
     for command in commands:
         contexts = directories.enter(command)
         inv = resolve(command.words)
-        verdicts += [_judge(command, inv, where, depth, downloaded) for where in contexts]
+        piped = command.pipeline in fed
+        verdicts += [_judge(command, inv, where, depth, downloaded, piped) for where in contexts]
         if inv is not None:
             verdicts.append(_downloaded_code(inv, command, downloaded, command.pipeline in fed))
             downloaded |= written_files(inv, command.words, downloaded, piped=command.pipeline in fed)
@@ -70,7 +72,9 @@ def _downloaded_code(inv: Invocation, command: Command, downloaded: set[str], pi
     return strongest([])
 
 
-def _judge(command: Command, inv: Invocation | None, ctx: Context, depth: int, downloaded: set[str]) -> Verdict:
+def _judge(
+    command: Command, inv: Invocation | None, ctx: Context, depth: int, downloaded: set[str], piped: bool = False
+) -> Verdict:
     """The checks on one command that depend on the directory it runs in."""
     verdicts = []
     if command.inner:
@@ -81,7 +85,11 @@ def _judge(command: Command, inv: Invocation | None, ctx: Context, depth: int, d
         return strongest(verdicts)
 
     verdicts += [check_files(inv, ctx), check_git(inv), check_publish(inv), check_exec(inv), check_writes(inv, ctx)]
-    verdicts += [_nested_script(inv, ctx, depth, downloaded), _program_name(inv), _runner(inv, ctx, depth, downloaded)]
+    verdicts += [
+        _nested_script(inv, ctx, depth, downloaded),
+        _program_name(inv),
+        _runner(inv, ctx, depth, downloaded, piped),
+    ]
     if is_interpreter(inv.name) and _downloads(command.inner):
         verdicts.append(deny(f"{inv.name} would run code downloaded in a substitution"))
     return strongest(verdicts)
@@ -116,12 +124,20 @@ def _nested_script(inv: Invocation, ctx: Context, depth: int, downloaded: set[st
     return _evaluate(parse(script, depth + 1), ctx, depth + 1, downloaded)
 
 
-def _runner(inv: Invocation, ctx: Context, depth: int, downloaded: set[str]) -> Verdict:
-    """Judge the program that ``uv run``, ``mise exec`` and similar runners start, as if run directly."""
-    command = runner_command(inv.name, inv.args)
-    if not command:
+def _runner(inv: Invocation, ctx: Context, depth: int, downloaded: set[str], piped: bool) -> Verdict:
+    """Judge what ``uv run``, ``mise exec`` and similar runners start, as if run directly, where it starts."""
+    started = runner_command(inv.name, inv.args)
+    if started.unclear:
+        return ask(f"{started.unclear}; the guard cannot tell what it starts")
+    if not started.argv and not started.script:
         return strongest([])
-    return _evaluate(parse(shlex.join(command), depth + 1), ctx, depth + 1, downloaded)
+    where = ctx.with_cwd(expand(started.directory, ctx) or "") if started.directory else ctx
+    commands = parse(started.script or shlex.join(started.argv), depth + 1)
+    verdicts = [_evaluate(commands, where, depth + 1, downloaded)]
+    first = resolve(commands[0].words) if piped and commands else None
+    if first is not None:  # the runner passes its standard input on to the program
+        verdicts.append(_downloaded_code(first, commands[0], downloaded, piped=True))
+    return strongest(verdicts)
 
 
 def _downloads(commands: list[Command]) -> bool:

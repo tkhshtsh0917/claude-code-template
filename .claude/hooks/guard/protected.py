@@ -7,6 +7,8 @@ worktree), and under the home folder.
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
+
 from guard.model import Context
 from guard.paths import brace_expand, expand
 
@@ -51,6 +53,7 @@ HOME_FILES = (
 )
 
 _WORKTREES = "/.claude/worktrees/"
+_GLOB = frozenset("*?[")
 
 
 def is_protected(raw: str, ctx: Context) -> bool:
@@ -67,11 +70,27 @@ def is_protected(raw: str, ctx: Context) -> bool:
         root = root.rstrip("/")
         for name in names:
             protected = root + "/" + name
+            if _GLOB & set(path) and _glob_reaches(path, protected):
+                return True
             if path == protected or path.startswith(protected + "/"):
                 return True
             if path.startswith(root + "/") and protected.startswith(path.rstrip("/") + "/"):
                 return True  # the root itself is left to the rules on deleting folders
     return False
+
+
+def _glob_reaches(pattern: str, protected: str) -> bool:
+    """True if the shell pattern can name ``protected``, a folder holding it, or a path inside it.
+
+    Components are matched one by one, as the shell does; a wildcard does not match a leading dot.
+    """
+    wanted, actual = pattern.rstrip("/").split("/"), protected.split("/")
+    for want, have in zip(wanted, actual):
+        if have.startswith(".") and not want.startswith(".") and _GLOB & set(want[:1]):
+            return False
+        if not fnmatchcase(have, want):
+            return False
+    return True
 
 
 def _project_roots(ctx: Context) -> list[str]:

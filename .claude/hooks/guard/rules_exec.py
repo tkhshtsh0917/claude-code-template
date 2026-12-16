@@ -8,7 +8,7 @@ from __future__ import annotations
 from guard.installs import installed_packages
 from guard.invocation import SHELLS, Invocation
 from guard.model import ALLOWED, Verdict, ask, deny
-from guard.runners import run_command
+from guard.runners import runner_command
 
 BYPASS_FLAGS = frozenset(
     [
@@ -34,7 +34,7 @@ def check_exec(inv: Invocation) -> Verdict:
         return deny("starting an agent with its permission checks turned off is not allowed")
     if inv.name in NETWORK_TOOLS:
         return ask(f"{inv.name} can send data out through DNS or raw sockets")
-    if inv.name == "uv" and "://" in (run_command(inv.args) or ("",))[0]:
+    if inv.name == "uv" and "://" in (runner_command("uv", inv.args).argv or ("",))[0]:
         return deny("uv run would fetch code from a URL and run it")
 
     names = installed_packages(inv)

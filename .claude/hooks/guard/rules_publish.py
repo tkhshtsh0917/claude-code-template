@@ -82,8 +82,12 @@ def _gh(args: tuple[str, ...]) -> Verdict:
     )
 
 
+_GH_FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
+
+
 def _gh_api(args: tuple[str, ...]) -> Verdict:
-    method = "GET"
+    """GET unless a method is given or fields are sent (gh then defaults to POST)."""
+    method, fields = "", False
     for i, arg in enumerate(args):
         if arg in ("-X", "--method") and i + 1 < len(args):
             method = args[i + 1].upper()
@@ -91,8 +95,9 @@ def _gh_api(args: tuple[str, ...]) -> Verdict:
             method = arg[2:].upper()  # -XPOST
         elif arg.startswith("--method="):
             method = arg.split("=", 1)[1].upper()
-        elif arg in ("-f", "-F", "--field", "--raw-field", "--input"):
-            method = "POST" if method == "GET" else method
+        elif arg in _GH_FIELDS or arg.startswith(("--field=", "--raw-field=", "--input=", "-f", "-F")):
+            fields = True  # -f k=v, --field=k=v, -fk=v
         elif arg == "--hostname" or arg.startswith("--hostname="):
             return ask("gh api --hostname sends your GitHub token to another host")
+    method = method or ("POST" if fields else "GET")
     return ALLOWED if method == "GET" else ask(f"gh api {method} changes data on GitHub")

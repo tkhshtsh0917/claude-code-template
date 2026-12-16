@@ -60,6 +60,11 @@ def _download_outputs(inv: Invocation) -> list[str]:
     names = set(_DOWNLOAD_OUTPUT) | ({"-O"} if inv.name == "wget" else set())
     args = inv.args
     found = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg in names]
+    letter = "o" if inv.name == "curl" else "O"
+    for i, arg in enumerate(args):  # -o.claude/x, or a cluster such as -fsSLo f or -fsSLofile
+        if arg.startswith("-") and not arg.startswith("--") and letter in arg[1:] and arg not in names:
+            attached = arg[1:].partition(letter)[2]
+            found += [attached] if attached else args[i + 1 : i + 2]
     return found + [arg.split("=", 1)[1] for arg in args if arg.startswith(("--output=", "--output-document="))]
 
 

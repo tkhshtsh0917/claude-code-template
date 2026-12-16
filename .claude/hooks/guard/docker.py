@@ -25,6 +25,8 @@ _READ_ONLY: dict[str, frozenset[str]] = {
 
 def judge_docker(args: tuple[str, ...]) -> Verdict:
     """Let listing commands through; ask about everything else, global options included."""
+    if _shows_environment(args):
+        return ask("docker logs --details prints the environment variables chosen as log attributes")
     if not args or args[0] in _READ_ONLY_COMMANDS:
         return ALLOWED
     if args[:2] == ("image", "push") or (args[:2] == ("buildx", "build") and "--push" in args):
@@ -32,6 +34,11 @@ def judge_docker(args: tuple[str, ...]) -> Verdict:
     if len(args) >= 2 and args[1] in _READ_ONLY.get(args[0], frozenset()):
         return ALLOWED
     return ask(f"{_name(args)} runs outside the sandbox with your access; only listing commands skip the prompt")
+
+
+def _shows_environment(args: tuple[str, ...]) -> bool:
+    logs = args[:1] == ("logs",) or args[:2] in (("container", "logs"), ("compose", "logs"))
+    return logs and "--details" in args
 
 
 def _name(args: tuple[str, ...]) -> str:

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from fnmatch import fnmatchcase
+
 from guard.invocation import Invocation
 from guard.model import ALLOWED, Context, Level, Verdict, ask, capped, deny, strongest
 from guard.paths import expand, judge_delete
+from guard.protected import PROJECT_FILES
 
 _FIND_GLOBAL = frozenset(["-H", "-L", "-P"])
 _FIND_EXEC = frozenset(["-exec", "-execdir", "-ok", "-okdir"])
@@ -13,6 +16,7 @@ _FIND_FILTERS = frozenset(
 )
 # Filters that pick files by name; the others (-type f, -user me) can still match the whole tree.
 _FIND_NAME_FILTERS = frozenset("-name -iname -path -ipath -regex -iregex".split())
+_FIND_REVERSERS = frozenset(["-o", "-or", "!", "-not", ","])
 _DISKUTIL_WIPE = ("erase", "zerodisk", "securerase", "partitiondisk", "reformat")
 
 
@@ -83,11 +87,26 @@ def _find(inv: Invocation, ctx: Context) -> Verdict:
     filtered = any(word in _FIND_FILTERS for word in expression)
     verdicts = []
     for root in roots or ["."]:
-        if _FIND_NAME_FILTERS & set(expression) and expand(root, ctx) == ctx.project_dir:
+        if _narrow_names(expression) and expand(root, ctx) == ctx.project_dir:
             continue  # e.g. find . -name '*.pyc' -delete
         verdict = judge_delete(root, ctx)
         verdicts.append(capped(verdict, Level.ASK) if filtered else verdict)
     return strongest(verdicts)
+
+
+def _narrow_names(expression: list[str]) -> bool:
+    """True if ``-name`` patterns limit the deletion to files that are not protected.
+
+    ``-name '*'``, a pattern matching a protected name, ``-path``, ``-regex`` or an ``-o`` or ``!``
+    that could reverse the condition all leave the deletion as wide as the folder.
+    """
+    if _FIND_REVERSERS & set(expression):
+        return False
+    patterns = [expression[i + 1] for i, word in enumerate(expression[:-1]) if word in ("-name", "-iname")]
+    if not patterns or (_FIND_NAME_FILTERS - {"-name", "-iname"}) & set(expression):
+        return False
+    names = {part for path in PROJECT_FILES for part in path.split("/")}
+    return not any(fnmatchcase(name.lower(), pattern.lower()) for pattern in patterns for name in names)
 
 
 def _find_split(args: tuple[str, ...]) -> tuple[list[str], list[str]]:

@@ -16,11 +16,20 @@ from collections.abc import Iterable
 
 from guard.invocation import SHELLS, Invocation
 from guard.rules_exec import DOWNLOADERS, is_interpreter
-from guard.runners import run_command
+from guard.runners import runner_command
 
 # Options of interpreters that take the next word as their value, not as the script.
 _VALUE_OPTIONS = frozenset(["-o", "+o", "--rcfile", "--init-file", "-W", "-X"])
 _COPIERS = frozenset(["cp", "mv", "install", "ln"])
+# Options that make an interpreter run inline code or a module instead of a script file. bash -e
+# means errexit and python -E ignores the environment; perl -E is code like -e.
+_INLINE = {
+    **{shell: ("-c",) for shell in SHELLS},
+    "python": ("-c", "-m"),
+    "perl": ("-e", "-E"),
+    "ruby": ("-e",),
+    "node": ("-e", "--eval", "-p", "--print"),
+}
 
 
 def written_files(inv: Invocation, words: list[str], downloaded: Iterable[str] = (), piped: bool = False) -> set[str]:
@@ -73,7 +82,7 @@ def runs_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]
         return False
     if "/" in words[0] and inv.name in downloaded:
         return True  # ./install.sh
-    if inv.name == "uv" and (command := run_command(inv.args)):
+    if inv.name == "uv" and (command := runner_command("uv", inv.args).argv):
         program = Invocation(posixpath.basename(command[0]), command[1:])
         return (
             command[0] in downloaded or posixpath.basename(command[0]) in downloaded or _interprets(program, downloaded)
@@ -93,7 +102,7 @@ def _interprets(inv: Invocation, downloaded: set[str]) -> bool:
 
 def script_argument(inv: Invocation) -> str | None:
     """The script file an interpreter runs: ``None`` when it reads standard input, ``""`` for inline code."""
-    inline = ("-c",) if inv.name in SHELLS else ("-c", "-m", "-e", "-E")  # bash -e means errexit, perl -e is code
+    inline = _INLINE.get(inv.name.rstrip("0123456789."), ("-c", "-m", "-e"))
     args = list(inv.args)
     while args:
         arg = args.pop(0)
