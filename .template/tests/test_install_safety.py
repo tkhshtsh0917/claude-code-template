@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -50,14 +51,20 @@ class InstallProjectSafetyTest(unittest.TestCase):
         notes = run(self.repo, ROOT, write=False)
         self.assertEqual(sum(note.startswith("warning:") for note in notes), 2)
 
+    def test_a_later_anchored_reinclude_is_found(self) -> None:
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        (self.repo / ".gitignore").write_text(".claude/settings.local.json\n!/.claude/settings.local.json\n")
+        notes = run(self.repo, ROOT, write=False)
+        self.assertTrue(any("does not ignore .claude/settings.local.json" in note for note in notes))
+        self.assertFalse(any("does not ignore CLAUDE.local.md" in note for note in notes))
+
     def test_gitignore_keeps_its_bytes_and_hard_links_are_left_alone(self) -> None:
         ignore = self.repo / ".gitignore"
         ignore.write_bytes(b"node_modules/\r\n!.claude/settings.local.json\r\n")
-        notes = run(self.repo, ROOT, write=True)
+        run(self.repo, ROOT, write=True)
         self.assertTrue(
             ignore.read_bytes().startswith(b"node_modules/\r\n!.claude/settings.local.json\r\n\r\n# Claude")
         )
-        self.assertTrue(any("re-includes .claude/settings.local.json" in note for note in notes))
 
         shared = Path(self.tmp.name) / "shared"
         shared.write_bytes(b"x\n")

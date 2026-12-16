@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_files  # noqa: E402
 import update_hooks  # noqa: E402
+from ignore_entries import append_ignores, missing_ignores, not_ignored  # noqa: E402
 from settings_files import disabled_protections, load, merge, write_atomically  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,13 +33,6 @@ FILES = [
     ".claude/CLAUDE.md",
     ".claude/rules",
     ".claude/README.md",
-]
-GITIGNORE = [
-    ".claude/settings.local.json",
-    ".claude/settings.json.bak-*",
-    "CLAUDE.local.md",
-    ".cache/",
-    "__pycache__/",
 ]
 NEXT_STEPS = """
 Next steps in the repository:
@@ -49,27 +43,6 @@ Next steps in the repository:
 - Optionally copy mise.toml and .pre-commit-config.yaml from the template for the
   secret scan and the hook tests, then run `mise trust && mise install && mise run setup`.
 - Check `/status` and `/hooks` in the first session."""
-
-
-def missing_ignores(path: Path) -> list[str]:
-    """The template's .gitignore entries that ``path`` lacks."""
-    present = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
-    return [line for line in GITIGNORE if line not in present]
-
-
-def reincluded(path: Path) -> list[str]:
-    """Warn about ``!entry`` lines, which make git track a file the template ignores."""
-    lines = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
-    return [f"warning: {path} re-includes {entry} with '!{entry}'" for entry in GITIGNORE if "!" + entry in lines]
-
-
-def append_ignores(path: Path, lines: list[str]) -> None:
-    """Append ``lines`` to a .gitignore under a comment, keeping its bytes and line endings."""
-    old = path.read_bytes() if path.exists() else b""
-    end = b"\r\n" if b"\r\n" in old else b"\n"
-    block = [b"", b"# Claude Code (from claude-code-template)", *(line.encode() for line in lines), b""]
-    with path.open("ab") as handle:  # append in place: no rewrite of what is there
-        handle.write((end if old and not old.endswith(b"\n") else b"") + end.join(block))
 
 
 def run(repository: Path, root: Path, write: bool, update: bool = False) -> list[str]:
@@ -98,7 +71,7 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
     ignores = missing_ignores(repository / ".gitignore")
     notes += install_files.describe(copies) + update_hooks.describe(copies, extra)
     notes += [f"add to .gitignore: {line}" for line in ignores]
-    notes += disabled_protections(merged, str(settings)) + reincluded(repository / ".gitignore")
+    notes += disabled_protections(merged, str(settings))
 
     # A link in the repository could send these two writes to a file outside it; a hard
     # link would carry the .gitignore change into another file.
@@ -111,7 +84,7 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
             write_atomically(settings, merged)
         if ignores and ".gitignore" not in linked:
             append_ignores(repository / ".gitignore", ignores)
-    return notes
+    return notes + not_ignored(repository, ignores if not write else [])
 
 
 def _template_settings(root: Path, copies: list[install_files.Copy], notes: list[str]) -> dict:
