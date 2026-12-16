@@ -35,7 +35,7 @@ class InstallProjectSafetyTest(unittest.TestCase):
     def test_the_real_template_installs_the_guard_and_the_rules(self) -> None:
         run(self.repo, ROOT, write=True)
         command = self.settings()["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-        self.assertIn(".claude/hooks/guard_bash.py", command)
+        self.assertEqual(command, 'python3 -I "${CLAUDE_PROJECT_DIR}"/.claude/hooks/guard_bash.py')
         self.assertTrue((self.repo / ".claude/hooks/guard_bash.py").is_file())
         self.assertTrue((self.repo / ".claude/rules/security.md").is_file())
 

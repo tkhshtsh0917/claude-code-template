@@ -26,6 +26,17 @@ PROTECTED = [
 ]
 
 
+GUARD_COMMAND = 'python3 -I "${CLAUDE_PROJECT_DIR}"/.claude/hooks/guard_bash.py'
+SECRET_VARIABLES = [
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "HF_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "AWS_SECRET_ACCESS_KEY",
+]
+
+
 def load(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -40,6 +51,8 @@ class ProjectSettingsTest(unittest.TestCase):
         matchers = [entry["matcher"] for entry in entries if any(h in guards for h in entry["hooks"])]
 
         self.assertEqual(len(guards), 1)
+        self.assertEqual(guards[0]["command"], GUARD_COMMAND)  # a name in the text is not a guard that runs
+        self.assertEqual(guards[0]["type"], "command")
         self.assertEqual(guards[0]["onFailure"], "block")
         self.assertEqual(set(matchers[0].split("|")), {"Bash", "PowerShell"})
         self.assertTrue((CLAUDE_DIR / "hooks" / "guard_bash.py").is_file())
@@ -69,6 +82,13 @@ class UserSettingsTest(unittest.TestCase):
         self.assertTrue(self.sandbox["enabled"])
         self.assertTrue(self.sandbox["failIfUnavailable"])
         self.assertTrue(self.sandbox["network"]["strictAllowlist"])
+
+    def test_commands_cannot_retry_outside_the_sandbox_and_keys_stay_hidden(self) -> None:
+        self.assertIs(self.sandbox["allowUnsandboxedCommands"], False)
+        denied = {entry["name"] for entry in self.sandbox["credentials"]["envVars"] if entry.get("mode") == "deny"}
+        files = {entry["path"] for entry in self.sandbox["credentials"]["files"] if entry.get("mode") == "deny"}
+        self.assertLessEqual(set(SECRET_VARIABLES), denied)
+        self.assertLessEqual({"~/.git-credentials", "~/.config/gh", "~/.claude.json"}, files)
 
     def test_hosts_that_accept_uploads_are_left_to_each_project(self) -> None:
         hosts = self.sandbox["network"]["allowedDomains"]
