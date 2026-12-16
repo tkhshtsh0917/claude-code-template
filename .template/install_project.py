@@ -88,6 +88,9 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
         if refused:
             sys.exit(f"cannot update: {refused[0]}")
         copies, extra = update_hooks.plan(copies, repository, root)
+        held = [c.target for c in copies if c.action in ("link", "source link") and "hooks" in c.target.parts]
+        if held:
+            sys.exit(f"cannot update: {held[0]} cannot be installed as shipped (a symbolic link); nothing was changed")
         base = update_hooks.without_guard(current)
         notes += ["replace the guard's entry in hooks.PreToolUse"] if base != current else []
     template = _template_settings(root, copies, notes)
@@ -114,7 +117,9 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
 def _template_settings(root: Path, copies: list[install_files.Copy], notes: list[str]) -> dict:
     """The template's settings, without its hooks when a hook file cannot be installed as shipped."""
     template = load(root / ".claude" / "settings.json")
-    blocked = [c.target for c in copies if c.action in ("conflict", "link") and "hooks" in c.target.parts]
+    blocked = [
+        c.target for c in copies if c.action in ("conflict", "link", "source link") and "hooks" in c.target.parts
+    ]
     if blocked and isinstance(template, dict) and template.pop("hooks", None) is not None:
         notes.append(
             f"not registering the guard: {blocked[0]} is not the template's file; run again with --update"

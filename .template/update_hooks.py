@@ -19,13 +19,19 @@ from typing import Any
 import install_files
 
 HOOKS = Path(".claude") / "hooks"
-GUARD = "guard_bash.py"
+# Every command the template has registered for the guard. Only these hook items are
+# replaced; other hooks, including others in the same matcher group, are kept.
+GUARD_COMMANDS = frozenset({'python3 -I "${CLAUDE_PROJECT_DIR}"/.claude/hooks/guard_bash.py'})
 
 
 def problems(repository: Path) -> list[str]:
     """Reasons the hooks of ``repository`` cannot be updated safely; empty when they can."""
     if install_files.through_link(repository, HOOKS):
         return [f"{repository / HOOKS} is or lies under a symbolic link; update it by hand"]
+    present = sorted((repository / HOOKS).rglob("*")) if (repository / HOOKS).is_dir() else []
+    linked = [path for path in present if path.is_symlink()]
+    if linked:
+        return [f"{linked[0]} is a symbolic link; update the hooks by hand"]
     try:
         status = subprocess.run(
             ["git", "-C", str(repository), "status", "--porcelain", "--", str(HOOKS)],
@@ -44,9 +50,14 @@ def problems(repository: Path) -> list[str]:
 def _ignored(repository: Path) -> list[str]:
     """Hook files git does not track, such as ignored ones: git status does not show them, and git could not restore them."""
     listed = subprocess.run(
-        ["git", "-C", str(repository), "ls-files", "-z", "--", str(HOOKS)], capture_output=True, text=True
+        ["git", "-C", str(repository), "ls-files", "-v", "-z", "--", str(HOOKS)], capture_output=True, text=True
     )
-    tracked = set(listed.stdout.split("\0"))
+    entries = [entry for entry in listed.stdout.split("\0") if entry]
+    hidden = [entry[2:] for entry in entries if entry[:1].islower() or entry[:1] == "S"]
+    if hidden:
+        # assume-unchanged (lower-case tag) or skip-worktree (S): git would not show local edits.
+        return [f"{hidden[0]} is marked assume-unchanged or skip-worktree, so git cannot show its local edits"]
+    tracked = {entry[2:] for entry in entries}
     present = (repository / HOOKS).rglob("*") if (repository / HOOKS).is_dir() else []
     for path in sorted(present):
         relative = str(path.relative_to(repository))
@@ -87,21 +98,29 @@ def apply(copies: list[install_files.Copy], extra: list[Path]) -> None:
 
 
 def without_guard(settings: Any) -> Any:
-    """``settings`` without the PreToolUse entries that run the guard, so the template's entry replaces them."""
+    """``settings`` without the hook items that run the template's guard, so its current item replaces them.
+
+    Other hook items stay, with their matcher; a group left empty is dropped.
+    """
     if not isinstance(settings, dict) or not isinstance(settings.get("hooks"), dict):
         return settings
     entries = settings["hooks"].get("PreToolUse")
     if not isinstance(entries, list):
         return settings
-    kept = [entry for entry in entries if not _runs_guard(entry)]
+    kept = []
+    for entry in entries:
+        hooks = entry.get("hooks") if isinstance(entry, dict) else None
+        if not isinstance(hooks, list):
+            kept.append(entry)
+            continue
+        others = [hook for hook in hooks if not _is_guard(hook)]
+        if others:
+            kept.append({**entry, "hooks": others} if len(others) < len(hooks) else entry)
     return {**settings, "hooks": {**settings["hooks"], "PreToolUse": kept}}
 
 
-def _runs_guard(entry: Any) -> bool:
-    hooks = entry.get("hooks") if isinstance(entry, dict) else None
-    return isinstance(hooks, list) and any(
-        GUARD in str(hook.get("command", "")) for hook in hooks if isinstance(hook, dict)
-    )
+def _is_guard(hook: Any) -> bool:
+    return isinstance(hook, dict) and hook.get("command") in GUARD_COMMANDS
 
 
 def _replace(copy: install_files.Copy) -> install_files.Copy:

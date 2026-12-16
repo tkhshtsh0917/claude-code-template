@@ -94,6 +94,64 @@ class UpdateTest(unittest.TestCase):
         self.assertIn("not tracked by git", str(raised.exception))
         self.assertTrue((self.repo / ".claude/hooks/local.py").exists())
 
+    def test_other_hooks_in_the_guards_group_are_kept(self) -> None:
+        settings = {
+            "hooks": {
+                "PreToolUse": [
+                    {
+                        "matcher": "Bash",
+                        "hooks": [
+                            {"type": "command", "command": GUARD},
+                            {"type": "command", "command": "./audit.sh guard_bash.py"},
+                        ],
+                    }
+                ]
+            }
+        }
+        (self.repo / ".claude/settings.json").write_text(json.dumps(settings), encoding="utf-8")
+        git(self.repo, "commit", "-qam", "add an audit hook beside the guard")
+
+        run(self.repo, self.template, write=True, update=True)
+
+        audit = {"matcher": "Bash", "hooks": [{"type": "command", "command": "./audit.sh guard_bash.py"}]}
+        self.assertEqual(self.hooks(), [audit, entry("Bash|PowerShell", GUARD)])
+
+    def test_edits_git_was_told_to_ignore_stop_it(self) -> None:
+        git(self.repo, "update-index", "--assume-unchanged", ".claude/hooks/guard_bash.py")
+        (self.repo / ".claude/hooks/guard_bash.py").write_text("local edit\n", encoding="utf-8")
+
+        with self.assertRaises(SystemExit) as raised:
+            run(self.repo, self.template, write=True, update=True)
+
+        self.assertIn("assume-unchanged", str(raised.exception))
+        self.assertEqual((self.repo / ".claude/hooks/guard_bash.py").read_text(encoding="utf-8"), "local edit\n")
+
+    def test_a_linked_hook_file_stops_it_before_the_settings_change(self) -> None:
+        hook = self.repo / ".claude/hooks/guard_bash.py"
+        hook.rename(self.repo / "guard-local.py")
+        hook.symlink_to("../../guard-local.py")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "link the guard")
+        before = (self.repo / ".claude/settings.json").read_text(encoding="utf-8")
+
+        with self.assertRaises(SystemExit):
+            run(self.repo, self.template, write=True, update=True)
+
+        self.assertEqual((self.repo / ".claude/settings.json").read_text(encoding="utf-8"), before)
+
+    def test_a_linked_file_in_the_template_is_never_registered(self) -> None:
+        shipped = self.template / ".claude/hooks/guard_bash.py"
+        shipped.rename(self.template / "shipped.py")
+        shipped.symlink_to("../../shipped.py")
+        fresh = self.repo.parent / "fresh"
+        write_tree(fresh, {".claude/hooks/guard_bash.py": "someone else's guard\n"})
+
+        notes = run(fresh, self.template, write=True)
+
+        self.assertTrue(any("not registering the guard" in note for note in notes))
+        written = fresh / ".claude/settings.json"
+        self.assertFalse(written.exists() and "guard_bash" in written.read_text(encoding="utf-8"))
+
     def test_it_needs_a_git_checkout(self) -> None:
         plain = self.repo.parent / "plain"
         write_tree(plain, {".claude/hooks/guard_bash.py": "old guard\n"})
