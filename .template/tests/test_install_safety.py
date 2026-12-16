@@ -45,6 +45,18 @@ class InstallProjectSafetyTest(unittest.TestCase):
         self.assertNotIn("hooks", self.settings())
         self.assertTrue(any("not registering the guard" in note for note in notes))
 
+    def test_existing_denials_are_not_loosened(self) -> None:
+        (self.repo / ".claude/settings.json").write_text('{"permissions": {"deny": ["Read(.env.*)"]}}')
+        notes = run(self.repo, ROOT, write=True)
+        deny = self.settings()["permissions"]["deny"]
+        self.assertFalse([rule for rule in deny if rule.startswith("Read(!")])
+        self.assertIn("Read(.env)", deny)
+        self.assertTrue(any(note.startswith("not adding Read(!.env.example)") for note in notes))
+
+    def test_a_fresh_project_gets_the_sample_exceptions(self) -> None:
+        run(self.repo, ROOT, write=True)
+        self.assertIn("Read(!.env.example)", self.settings()["permissions"]["deny"])
+
     def test_settings_that_turn_protections_off_are_reported(self) -> None:
         off = {"disableAllHooks": True, "sandbox": {"enabled": False}}
         (self.repo / ".claude/settings.json").write_text(json.dumps(off), encoding="utf-8")

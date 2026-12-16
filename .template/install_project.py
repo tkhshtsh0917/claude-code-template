@@ -19,6 +19,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -66,7 +67,7 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
             sys.exit(f"cannot update: {held[0]} cannot be installed as shipped (a symbolic link); nothing was changed")
         base = update_hooks.without_guard(current)
         notes += ["replace the guard's entry in hooks.PreToolUse"] if base != current else []
-    template = _template_settings(root, copies, notes)
+    template = _keep_existing_denials(_template_settings(root, copies, notes), base, notes)
     merged = merge(base, template, "", notes)
     ignores = missing_ignores(repository / ".gitignore")
     notes += install_files.describe(copies) + update_hooks.describe(copies, extra)
@@ -99,6 +100,25 @@ def _template_settings(root: Path, copies: list[install_files.Copy], notes: list
             " to replace .claude/hooks/ with this version's (needs a git checkout without changes there)"
         )
     return template
+
+
+def _keep_existing_denials(template: dict, current: Any, notes: list[str]) -> dict:
+    """Leave out the template's ``Read(!...)`` exceptions when the project already denies reads.
+
+    A negation lifts a match from the deny rules before it in the same file, so merging it
+    after the project's own rules could let Claude read files the project kept from it.
+    """
+    deny = current.get("permissions", {}).get("deny") if isinstance(current, dict) else None
+    ours = template.get("permissions", {}).get("deny", [])
+    exceptions = [rule for rule in ours if isinstance(rule, str) and rule.startswith("Read(!")]
+    if not deny or not exceptions or all(rule in deny for rule in exceptions):
+        return template
+    kept = [rule for rule in ours if rule not in exceptions]
+    notes.append(
+        f"not adding {', '.join(exceptions)}: they would lift files out of the repository's own deny rules;"
+        " add them by hand if those files hold no real values"
+    )
+    return {**template, "permissions": {**template["permissions"], "deny": kept}}
 
 
 def _linked(repository: Path, name: str) -> bool:
