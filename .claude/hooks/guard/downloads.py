@@ -1,10 +1,11 @@
 """Track files that a command line downloads, to catch ``curl -o f && sh f``.
 
-A file counts as downloaded when a downloader writes it, when ``tee`` writes
-what a downloader piped to it, or when it is a copy or a rename of such a file.
+A file counts as downloaded when a downloader writes it, when a command fed a
+download through a pipe writes it (``| tee f``, ``| cat > f``, ``| sed ... > f``),
+or when it is a copy or a rename of such a file.
 It counts as run when a program, a script interpreter or ``uv run`` gets it as
 its script, or an interpreter reads it on standard input (``bash < f``,
-``cat f | bash``). Only one command string is considered, so a download in one
+``uv run python < f``, ``cat f | bash``). Only one command string is considered, so a download in one
 tool call and its execution in a later call is not linked here; the sandbox's
 network allowlist is what limits that case.
 """
@@ -38,8 +39,8 @@ def written_files(inv: Invocation, words: list[str], downloaded: Iterable[str] =
     ``piped`` says that a downloader's output reaches this command through a pipe.
     """
     positional = [arg for arg in inv.args if not arg.startswith("-")]
-    if inv.name == "tee" and piped:
-        return {posixpath.basename(arg) for arg in positional}
+    if piped:  # tee f, cat > f, sed ... > f: what reaches the file came from the download
+        return {posixpath.basename(arg) for arg in (positional if inv.name == "tee" else []) + list(inv.redirects)}
     if (
         inv.name in _COPIERS
         and len(positional) > 1
@@ -84,9 +85,10 @@ def runs_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]
         return True  # ./install.sh
     if inv.name == "uv" and (command := runner_command("uv", inv.args).argv):
         program = Invocation(posixpath.basename(command[0]), command[1:])
+        stdin = is_interpreter(program.name) and script_argument(program) is None and input_files(words) & downloaded
         return (
-            command[0] in downloaded or posixpath.basename(command[0]) in downloaded or _interprets(program, downloaded)
-        )
+            posixpath.basename(command[0]) in downloaded or _interprets(program, downloaded) or bool(stdin)
+        )  # uv run python < install.py passes its input on
     if not is_interpreter(inv.name):
         return False
     script = script_argument(inv)
