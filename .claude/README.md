@@ -90,9 +90,10 @@ This merges the sandbox and credential settings into `~/.claude/settings.json` (
 
 ## API keys for the applications you build
 
-When you build an application that calls an LLM or another paid API, its keys never pass through Claude:
+When you build an application that calls an LLM or another paid API, the settings here keep its keys away from Claude, within these limits:
 
-- Claude's file tools cannot read `.env` files, and sandboxed commands run without `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `HF_TOKEN` and the other variables listed in `sandbox.credentials.envVars`. With the strict allowlist, sandboxed commands cannot reach the API hosts either.
+- Claude's file tools cannot read `.env` files, and, with the user layer installed, sandboxed commands run without `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `HF_TOKEN` and the other variables listed in `sandbox.credentials.envVars`. With the strict allowlist, sandboxed commands cannot reach the API hosts either, unless your own settings allow those hosts.
+- Variables not in that list still reach sandboxed commands, and commands outside the sandbox (`gh`, `docker`, `!` commands) get your whole environment.
 - None of this affects Claude Code's own connection to Anthropic, or anything you run in your own terminal.
 
 A workable split:
