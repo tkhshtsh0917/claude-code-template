@@ -57,6 +57,12 @@ class ProjectSettingsTest(unittest.TestCase):
         self.assertEqual(set(matchers[0].split("|")), {"Bash", "PowerShell"})
         self.assertTrue((CLAUDE_DIR / "hooks" / "guard_bash.py").is_file())
 
+    def test_no_layer_turns_the_hooks_off(self) -> None:
+        # disableAllHooks stops every hook, the guard included, however it is registered.
+        for path in (CLAUDE_DIR / "settings.json", USER_DIR / "settings.json"):
+            with self.subTest(path=path.name):
+                self.assertNotIn("disableAllHooks", load(path))
+
     def test_protected_files_are_asked_about_and_kept_from_sandboxed_writes(self) -> None:
         ask = self.settings["permissions"]["ask"]
         deny_write = self.settings["sandbox"]["filesystem"]["denyWrite"]
