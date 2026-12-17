@@ -98,3 +98,20 @@ class GhApiShortFlagsTest(VerdictTable):
                 (ALLOW, "gh api repos/o/r/issues -q '.[].title' -H 'Accept: application/json'"),
             ]
         )
+
+
+class EnvDirectoryTest(VerdictTable):
+    def test_env_chdir_moves_the_program(self) -> None:
+        self.check(
+            [
+                (ASK, "env -C .claude rm -rf hooks"),
+                (ASK, "env --chdir=.claude rm -rf hooks"),
+                (ASK, "env -C.claude rm -rf hooks"),
+                (ASK, "env -C .claude sh -c 'echo demo > settings.json'"),
+                (ASK, "sudo -D .claude rm -rf hooks"),
+                (DENY, "env -C ../.. rm -rf proj"),
+                (ASK, "env -C src true > .claude/settings.json"),
+                (ALLOW, "env -C src python -m pytest"),
+                (ALLOW, "env -C build rm -rf out"),
+            ]
+        )

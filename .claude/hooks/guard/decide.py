@@ -51,6 +51,7 @@ def _evaluate(commands: list[Command], ctx: Context, depth: int, downloaded: set
         contexts = directories.enter(command)
         inv = resolve(command.words)
         piped = command.pipeline in fed
+        contexts += [_moved(where, inv.directory) for where in contexts] if inv and inv.directory else []
         verdicts += [_judge(command, inv, where, depth, downloaded, piped) for where in contexts]
         if inv is not None:
             verdicts.append(_downloaded_code(inv, command, downloaded, command.pipeline in fed))
@@ -61,6 +62,16 @@ def _evaluate(commands: list[Command], ctx: Context, depth: int, downloaded: set
         subshell = command.background or sizes[command.pipeline] > 1  # a cd there does not last
         directories.leave(command, inv, isolated=subshell)
     return strongest(verdicts)
+
+
+def _moved(ctx: Context, directory: str) -> Context:
+    """``ctx`` in the directory a wrapper starts the program in (``env -C``); unknown when that is unknown.
+
+    The command is judged in both places, since its redirections still apply where the shell is.
+    """
+    if not ctx.cwd and not directory.startswith(("/", "~")):
+        return ctx
+    return ctx.with_cwd(expand(directory, ctx) or "")
 
 
 def _downloaded_code(inv: Invocation, command: Command, downloaded: set[str], piped: bool) -> Verdict:

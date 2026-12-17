@@ -10,6 +10,7 @@ so that writes to protected files can be checked.
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 from dataclasses import dataclass
 
@@ -43,6 +44,8 @@ WRAPPERS: dict[str, frozenset[str]] = {
     "watch": frozenset("-n --interval".split()),
     "flock": frozenset("-w -E --timeout --conflict-exit-code".split()),
 }
+# Wrappers that start the program in another directory (env -C dir, sudo -D dir).
+_CHDIR = {"env": ("-C", "--chdir"), "sudo": ("-D", "--chdir")}
 # Wrappers whose first argument after the options is not the program (a duration, a lock file).
 _LEADING_VALUE = frozenset(["timeout", "flock"])
 # Wrappers that build command lines from their input, which cannot be checked in advance.
@@ -63,25 +66,28 @@ class Invocation:
     herestring: str = ""
     env_names: tuple[str, ...] = ()  # variables assigned for this command, e.g. SKIP=...
     redirects: tuple[str, ...] = ()  # files the command's output redirections write to
+    directory: str = ""  # where a wrapper starts the program (env -C), relative to the shell's directory
 
 
 def resolve(words: list[str]) -> Invocation | None:
     """Return the effective invocation, or ``None`` for a non-command."""
     original, herestring, redirects = _strip_redirections(words)
-    words, via_xargs = original, False
+    words, via_xargs, directory = original, False, ""
     while words:
         head = os.path.basename(words[0])
         if words[0] in KEYWORDS or _ASSIGNMENT.match(words[0]):
             words = words[1:]
         elif head in WRAPPERS and (script := wrapped_script(head, words[1:])) is not None:
             env = _env_names(original, words)  # env -S '...' or flock -c '...'
-            return Invocation("sh", ("-c", script), via_xargs, herestring, env, redirects)
+            directory = _chdir(head, words[1:], directory)
+            return Invocation("sh", ("-c", script), via_xargs, herestring, env, redirects, directory)
         elif head in WRAPPERS:
             via_xargs = via_xargs or head in _FROM_INPUT
+            directory = _chdir(head, words[1:], directory)
             words = _skip_wrapper(head, words[1:])
         else:
             env = _env_names(original, words)
-            return Invocation(head, tuple(words[1:]), via_xargs, herestring, env, redirects)
+            return Invocation(head, tuple(words[1:]), via_xargs, herestring, env, redirects, directory)
     if redirects:  # `> file` alone still creates or empties the file
         return Invocation("", (), via_xargs, herestring, _env_names(original, []), redirects)
     return None
@@ -90,6 +96,20 @@ def resolve(words: list[str]) -> Invocation | None:
 def _env_names(original: list[str], words: list[str]) -> tuple[str, ...]:
     prefix = original[: len(original) - len(words)]
     return tuple(word.split("=", 1)[0] for word in prefix if _ASSIGNMENT.match(word))
+
+
+def _chdir(name: str, rest: list[str], directory: str) -> str:
+    """``directory`` after a wrapper's own change of directory (``env -C dir``, ``--chdir=dir``, ``-Cdir``)."""
+    short, long = _CHDIR.get(name, ("", ""))
+    for i, word in enumerate(rest):
+        if not word.startswith("-") or word == "--":
+            break
+        found = rest[i + 1] if word in (short, long) and i + 1 < len(rest) else ""
+        found = word.split("=", 1)[1] if word.startswith(long + "=") and long else found
+        found = word[2:] if short and word.startswith(short) and len(word) > 2 else found
+        if found:
+            directory = posixpath.join(directory, found) if directory else found
+    return directory
 
 
 def _skip_wrapper(name: str, rest: list[str]) -> list[str]:
