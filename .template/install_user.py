@@ -99,8 +99,9 @@ def main() -> None:
     merged = merge(current, template, "", notes)
     notes += cache_warning(merged) + outside_sandbox_warning(current) + disabled_protections(current, str(args.target))
     notes += retired(current, load(RETIRED), str(args.target))
-    if args.target.is_symlink() and merged != current:
-        notes.append(f"{args.target} is a link: the change goes to {args.target.resolve()}, with its backup beside it")
+    real = args.target.resolve()
+    if real != args.target.absolute() and merged != current:  # the file or a folder on its way is a link
+        notes.append(f"{args.target} leads through a link: the change goes to {real}, with its backup beside it")
     print("\n".join(notes) if notes else "nothing to change")
 
     if args.write and merged != current:

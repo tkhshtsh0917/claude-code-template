@@ -155,6 +155,17 @@ class ScriptTest(unittest.TestCase):
             self.assertEqual(env["SSL_CERT_FILE"], cert.name)
             self.assertEqual(env["HF_HUB_DISABLE_XET"], "1")
 
+    def test_a_linked_parent_folder_is_named_before_writing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / "shared"
+            shared.mkdir()
+            (shared / "settings.json").write_text('{"custom": "kept"}')
+            (Path(tmp) / "user").symlink_to(shared)
+
+            output = self.run_script(Path(tmp) / "user" / "settings.json").stdout
+
+            self.assertIn(f"the change goes to {(shared / 'settings.json').resolve()}", output)
+
     def test_invalid_json_is_not_touched(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "settings.json"
