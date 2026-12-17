@@ -2,6 +2,12 @@
 .claude/settings.local.json
 CLAUDE.local.md
 
+# Local environment files; the samples are meant to be committed.
+.env
+.env.*
+!.env.example
+!.env.sample
+
 # Backups written by the installers.
 .claude/settings.json.bak-*
 

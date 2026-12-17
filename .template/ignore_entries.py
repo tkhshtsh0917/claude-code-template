@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import subprocess
 from pathlib import Path
 
@@ -9,15 +10,29 @@ GITIGNORE = [
     ".claude/settings.local.json",
     ".claude/settings.json.bak-*",
     "CLAUDE.local.md",
+    ".env",
+    ".env.*",
     ".cache/",
     "__pycache__/",
 ]
+# Samples meant to be committed: re-included after ".env.*", unless the repository already ignores them.
+SAMPLES = [".env.example", ".env.sample"]
 
 
-def missing_ignores(path: Path) -> list[str]:
-    """The template's .gitignore entries that ``path`` lacks."""
+def missing_ignores(path: Path, repository: Path) -> list[str]:
+    """The template's .gitignore entries that ``path`` lacks, with ``!`` lines for samples not ignored now.
+
+    A sample the repository ignores today stays ignored; one it does not is re-included, so
+    ".env.*" changes nothing for it. Without git, no sample is re-included.
+    """
     present = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
-    return [line for line in GITIGNORE if line not in present]
+    missing = [line for line in GITIGNORE if line not in present]
+    if ".env.*" not in missing:
+        return missing
+    ignored_now = _check_ignore(repository, SAMPLES)
+    if ignored_now is None:
+        return missing
+    return missing + [f"!{name}" for name in SAMPLES if name not in ignored_now and f"!{name}" not in present]
 
 
 def not_ignored(repository: Path, pending: list[str]) -> list[str]:
@@ -26,23 +41,71 @@ def not_ignored(repository: Path, pending: list[str]) -> list[str]:
     ``pending`` are entries not written yet; they are left out. Without git, nothing is checked.
     """
     samples = {entry: _sample(entry) for entry in GITIGNORE if entry not in pending}
+    ignored = _check_ignore(repository, list(samples.values()))
+    if ignored is None:  # not a git checkout
+        return []
+    found = [f"warning: git does not ignore {entry} here (a later '!' line, perhaps); it could be committed"
+             for entry, sample in samples.items() if sample not in ignored]  # fmt: skip
+    return found + _tracked_anyway(repository)
+
+
+def unshared(repository: Path, installed: list[Path]) -> list[str]:
+    """Warn about installed files that git would not commit: a clone would get settings that run a missing file.
+
+    Files git already tracks are left out, since ignoring does not stop their commits.
+    """
+    ignored = sorted(_check_ignore(repository, [str(path) for path in installed], index=True) or ())
+    if not ignored:
+        return []
+    others = f" and {len(ignored) - 1} more" if len(ignored) > 1 else ""
+    return [f"warning: git ignores {ignored[0]}{others}, so a clone would get settings that run files it lacks;"
+            " change the .gitignore or add them with 'git add -f'"]  # fmt: skip
+
+
+def _tracked_anyway(repository: Path) -> list[str]:
+    """Files git tracks although the template's entries ignore them: ignoring does not stop their commits."""
     try:
-        found = subprocess.run(
-            ["git", "-C", str(repository), "check-ignore", "--no-index", "--stdin", "-z"],
-            input="\0".join(samples.values()) + "\0", capture_output=True, text=True,
+        listed = subprocess.run(
+            ["git", "-C", str(repository), "ls-files", "-z", "--cached", "--ignored", "--exclude-standard"],
+            capture_output=True, text=True,
         )  # fmt: skip
     except OSError:
         return []
-    if found.returncode not in (0, 1):  # not a git checkout
-        return []
-    ignored = set(found.stdout.split("\0"))
-    return [f"warning: git does not ignore {entry} here (a later '!' line, perhaps); it could be committed"
-            for entry, sample in samples.items() if sample not in ignored]  # fmt: skip
+    tracked = [name for name in listed.stdout.split("\0") if name] if listed.returncode == 0 else []
+    ours = [name for name in tracked if any(_matches(entry, name) for entry in GITIGNORE)]
+    return [f"warning: git tracks {name} although it should be ignored; 'git rm --cached {name}' stops that"
+            for name in ours]  # fmt: skip
+
+
+def _check_ignore(repository: Path, paths: list[str], index: bool = False) -> set[str] | None:
+    """The ``paths`` that git's ignore rules match; None outside a git checkout.
+
+    Without ``index`` tracked files count too; with it, git leaves out the files it tracks.
+    """
+    if not paths:
+        return set()
+    command = ["git", "-C", str(repository), "check-ignore", "--stdin", "-z"] + ([] if index else ["--no-index"])
+    try:
+        found = subprocess.run(command, input="\0".join(paths) + "\0", capture_output=True, text=True)
+    except OSError:
+        return None
+    if found.returncode not in (0, 1):
+        return None
+    return {path for path in found.stdout.split("\0") if path}
+
+
+def _matches(entry: str, path: str) -> bool:
+    """A plain reading of the template's entries (no ``!`` lines), enough to name the tracked files they cover."""
+    if entry.endswith("/"):
+        return f"/{entry}" in f"/{path}"
+    if "/" in entry:
+        return fnmatch.fnmatchcase(path, entry)
+    return fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], entry)
 
 
 def _sample(entry: str) -> str:
     """A path the entry should match: a file in a folder entry, a name for a ``*`` pattern."""
-    return entry.replace("*", "sample") + ("sample" if entry.endswith("/") else "")
+    return entry.replace("*", "local") + ("sample" if entry.endswith("/") else "")
 
 
 def append_ignores(path: Path, lines: list[str]) -> None:

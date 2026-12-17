@@ -10,8 +10,10 @@ change shows in ``git diff`` and can be undone.
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -69,7 +71,7 @@ def _ignored(repository: Path) -> list[str]:
 def plan(copies: list[install_files.Copy], repository: Path, root: Path) -> tuple[list[install_files.Copy], list[Path]]:
     """Mark the hook files that differ for replacement, and list the repository's hook files the template lacks."""
     marked = [
-        _replace(copy) if copy.action == "conflict" and _in_hooks(copy.target, repository) else copy for copy in copies
+        _replace(copy) if copy.action == "conflict" and in_hooks(copy.target, repository) else copy for copy in copies
     ]
     shipped = {copy.target for copy in copies}
     present = (repository / HOOKS).rglob("*") if (repository / HOOKS).is_dir() else []
@@ -91,10 +93,16 @@ def apply(copies: list[install_files.Copy], extra: list[Path]) -> None:
         fd, tmp = tempfile.mkstemp(dir=str(copy.target.parent), prefix=".update-")
         with os.fdopen(fd, "wb") as handle:
             handle.write(copy.source.read_bytes())
-        os.chmod(tmp, copy.source.stat().st_mode & 0o777)
+        os.chmod(tmp, _mode(copy))
         os.replace(tmp, copy.target)  # replaces the name itself, never a file a link points to
     for path in extra:
         path.unlink()
+
+
+def _mode(copy: install_files.Copy) -> int:
+    """The template's execute bits on the existing file's read and write bits, which are never widened."""
+    current = copy.target.stat().st_mode & 0o666 if copy.target.exists() else 0o644
+    return current | (copy.source.stat().st_mode & 0o111 & (current & 0o444) >> 2)  # execute only where readable
 
 
 def without_guard(settings: Any) -> Any:
@@ -127,5 +135,40 @@ def _replace(copy: install_files.Copy) -> install_files.Copy:
     return install_files.Copy(copy.source, copy.target, "replace", copy.root)
 
 
-def _in_hooks(target: Path, repository: Path) -> bool:
+def in_hooks(target: Path, repository: Path) -> bool:
+    """True if ``target`` lies in the repository's .claude/hooks/ (not merely under some folder named hooks)."""
     return target.relative_to(repository).parts[:2] == HOOKS.parts
+
+
+def same_file_clash(copies: list[install_files.Copy], extra: list[Path]) -> str:
+    """An extra file that is the same file as a shipped one, as on a case-insensitive file system; else ''.
+
+    Removing it would remove the hook itself.
+    """
+    targets = [copy.target for copy in copies if copy.target.exists()]
+    for path in extra:
+        for target in targets:
+            if os.path.samefile(path, target):
+                return f"{path.name} and {target.name} are the same file here (as on a file system that ignores case)"
+    return ""
+
+
+def works(root: Path, repository: Path) -> str:
+    """Why the template's guard cannot start, or '' when it answers a harmless command.
+
+    A partial copy of the template could lack a module; registering the guard then would
+    run whatever file the repository has under that name, or nothing.
+    """
+    event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "true"},
+             "cwd": str(repository)}  # fmt: skip
+    guard = root / HOOKS / "guard_bash.py"
+    if not guard.is_file():
+        return f"{guard} is missing"
+    try:
+        done = subprocess.run(
+            [sys.executable, "-I", str(guard)], input=json.dumps(event), capture_output=True, text=True, timeout=30,
+            env={**os.environ, "CLAUDE_PROJECT_DIR": str(repository)},
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"{guard} did not run ({type(exc).__name__})"
+    return "" if done.returncode == 0 else f"{guard} failed: {done.stderr.strip().splitlines()[-1:] or done.returncode}"

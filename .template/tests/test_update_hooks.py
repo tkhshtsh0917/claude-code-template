@@ -37,7 +37,7 @@ class UpdateTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.template, self.repo = Path(tmp.name) / "template", Path(tmp.name) / "repo"
         write_tree(self.template, {
-            ".claude/hooks/guard_bash.py": "new guard\n",
+            ".claude/hooks/guard_bash.py": "# new guard\n",
             ".claude/hooks/guard/rules.py": "new rules\n",
             ".claude/CLAUDE.md": "template claude\n",
             ".claude/settings.json": json.dumps({"hooks": {"PreToolUse": [entry("Bash|PowerShell", GUARD)]}}),
@@ -60,7 +60,7 @@ class UpdateTest(unittest.TestCase):
         run(self.repo, self.template, write=True, update=True)
 
         hooks = self.repo / ".claude/hooks"
-        self.assertEqual((hooks / "guard_bash.py").read_text(encoding="utf-8"), "new guard\n")
+        self.assertEqual((hooks / "guard_bash.py").read_text(encoding="utf-8"), "# new guard\n")
         self.assertEqual((hooks / "guard/rules.py").read_text(encoding="utf-8"), "new rules\n")
         self.assertFalse((hooks / "guard/retired.py").exists())
         self.assertEqual((self.repo / ".claude/CLAUDE.md").read_text(encoding="utf-8"), "our rules\n")

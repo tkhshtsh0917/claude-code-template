@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_files  # noqa: E402
 import update_hooks  # noqa: E402
-from ignore_entries import append_ignores, missing_ignores, not_ignored  # noqa: E402
+from ignore_entries import append_ignores, missing_ignores, not_ignored, unshared  # noqa: E402
 from settings_files import disabled_protections, load, merge, write_atomically  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,17 +62,20 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
         if refused:
             sys.exit(f"cannot update: {refused[0]}")
         copies, extra = update_hooks.plan(copies, repository, root)
-        held = [c.target for c in copies if c.action in ("link", "source link") and "hooks" in c.target.parts]
-        if held:
-            sys.exit(f"cannot update: {held[0]} cannot be installed as shipped (a symbolic link); nothing was changed")
+        clash = update_hooks.same_file_clash(copies, extra)
+        if clash:
+            sys.exit(f"cannot update: {clash}; rename the file by hand; nothing was changed")
         base = update_hooks.without_guard(current)
         notes += ["replace the guard's entry in hooks.PreToolUse"] if base != current else []
-    template = _keep_existing_denials(_template_settings(root, copies, notes), base, notes)
+    template = _keep_existing_denials(_template_settings(root, repository, copies, notes), base, notes)
+    if update and "hooks" not in template:  # the old entry would go and no new one come
+        reason = next(note for note in notes if note.startswith("not registering the guard: "))
+        sys.exit(f"cannot update: {reason.removeprefix('not registering the guard: ')}; nothing was changed")
     merged = merge(base, template, "", notes)
-    ignores = missing_ignores(repository / ".gitignore")
+    ignores = missing_ignores(repository / ".gitignore", repository)
     notes += install_files.describe(copies) + update_hooks.describe(copies, extra)
     notes += [f"add to .gitignore: {line}" for line in ignores]
-    notes += disabled_protections(merged, str(settings))
+    notes += disabled_protections(merged, str(settings)) + _local_protections(repository)
 
     # A link in the repository could send these two writes to a file outside it; a hard
     # link would carry the .gitignore change into another file.
@@ -85,20 +88,27 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
             write_atomically(settings, merged)
         if ignores and ".gitignore" not in linked:
             append_ignores(repository / ".gitignore", ignores)
-    return notes + not_ignored(repository, ignores if not write else [])
+    installed = [c.target.relative_to(repository) for c in copies if c.action in ("add", "same", "replace")]
+    return notes + not_ignored(repository, ignores if not write else []) + unshared(repository, installed)
 
 
-def _template_settings(root: Path, copies: list[install_files.Copy], notes: list[str]) -> dict:
-    """The template's settings, without its hooks when a hook file cannot be installed as shipped."""
+def _template_settings(root: Path, repository: Path, copies: list[install_files.Copy], notes: list[str]) -> dict:
+    """The template's settings, without its hooks when the guard could not run as shipped."""
     template = load(root / ".claude" / "settings.json")
     blocked = [
-        c.target for c in copies if c.action in ("conflict", "link", "source link") and "hooks" in c.target.parts
+        c.target
+        for c in copies
+        if c.action in ("conflict", "link", "source link") and update_hooks.in_hooks(c.target, repository)
     ]
-    if blocked and isinstance(template, dict) and template.pop("hooks", None) is not None:
-        notes.append(
-            f"not registering the guard: {blocked[0]} is not the template's file; run again with --update"
-            " to replace .claude/hooks/ with this version's (needs a git checkout without changes there)"
+    broken = update_hooks.works(root, repository)
+    if (blocked or broken) and isinstance(template, dict) and template.pop("hooks", None) is not None:
+        reason = (
+            f"the template's own hooks are incomplete ({broken})"
+            if broken
+            else f"{blocked[0]} is not the template's file; run again with --update to replace .claude/hooks/"
+            " with this version's (needs a git checkout without changes there)"
         )
+        notes.append(f"not registering the guard: {reason}")
     return template
 
 
@@ -119,6 +129,17 @@ def _keep_existing_denials(template: dict, current: Any, notes: list[str]) -> di
         " add them by hand if those files hold no real values"
     )
     return {**template, "permissions": {**template["permissions"], "deny": kept}}
+
+
+def _local_protections(repository: Path) -> list[str]:
+    """Warnings for .claude/settings.local.json, which overrides the shared settings for whoever has it."""
+    local = repository / ".claude" / "settings.local.json"
+    if local.is_symlink() or not local.is_file():
+        return []
+    try:
+        return disabled_protections(load(local), str(local))
+    except (OSError, ValueError):
+        return [f"warning: {local} cannot be read; check it does not turn the hooks or the sandbox off"]
 
 
 def _linked(repository: Path, name: str) -> bool:
