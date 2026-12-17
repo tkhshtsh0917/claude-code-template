@@ -12,14 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# uv options that take a value as the next word (``--index URL``, ``-p 3.12``), before or after ``run``.
-_UV_VALUE = frozenset(
-    """--with --with-editable --with-requirements --index --default-index --index-url --extra-index-url
-    --find-links -f --python -p --directory --project --package --extra --group --only-group --no-group
-    --env-file --cache-dir --config-file --color --python-preference --allow-insecure-host
-    --keyring-provider --index-strategy --resolution --prerelease --exclude-newer --link-mode""".split()
-)
-_UV_DIRECTORY = ("--directory",)
+from guard.uv_options import read_uv
+
 _MISE_VALUE = frozenset(["-C", "--cd", "-j", "--jobs", "-E", "--env"])
 _MISE_DIRECTORY = ("-C", "--cd")
 _MISE_SCRIPT = ("-c", "--command")
@@ -52,12 +46,12 @@ def runner_command(name: str, args: tuple[str, ...]) -> Started:
 
 
 def _uv(args: tuple[str, ...]) -> Started:
-    options, rest = _options(args, _UV_VALUE)
-    if rest[:1] != ("run",):
-        unclear = "run" in rest and "uv options before run could not be read"
-        return Started(unclear=unclear or "")
-    more, program = _options(rest[1:], _UV_VALUE, stop_at_dash=True)
-    return Started(argv=program, directory=_last(options + more, _UV_DIRECTORY))
+    command = read_uv(args)
+    if command.unclear:
+        return Started(unclear=command.unclear)
+    if command.subcommand != "run":
+        return Started()
+    return Started(argv=command.rest, directory=_last(list(command.options), ("--directory",)))
 
 
 def _mise(args: tuple[str, ...]) -> Started:
@@ -78,16 +72,12 @@ def _mise(args: tuple[str, ...]) -> Started:
 Pairs = list[tuple[str, str]]
 
 
-def _options(
-    args: tuple[str, ...], valued: frozenset[str], stop_at_dash: bool = False
-) -> tuple[Pairs, tuple[str, ...]]:
+def _options(args: tuple[str, ...], valued: frozenset[str]) -> tuple[Pairs, tuple[str, ...]]:
     """Split ``args`` into (option, value) pairs and the words from the first non-option on."""
     pairs: Pairs = []
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg == "--" and stop_at_dash:
-            return pairs, args[i + 1 :]
         if not arg.startswith("-") or arg == "--":
             return pairs, args[i:]
         if "=" in arg and arg.startswith("--"):

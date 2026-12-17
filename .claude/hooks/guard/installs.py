@@ -8,11 +8,11 @@ a local path name no package and are not reported.
 from __future__ import annotations
 
 from guard.invocation import Invocation
+from guard.uv_options import UvCommand, read_uv
 
 # (program, verb) pairs whose remaining arguments name packages to add or run.
 _INSTALLERS = frozenset(
     [
-        ("uv", "add"),
         ("poetry", "add"),
         ("npm", "install"),
         ("npm", "i"),
@@ -60,12 +60,8 @@ def _install_arguments(inv: Invocation) -> tuple[str, ...] | None:
         return _run_target(args)
     if inv.name.startswith("pip") and args[:1] == ("install",):
         return args[1:]
-    if inv.name == "uv" and args[:2] == ("tool", "run"):
-        return _run_target(args[2:])
-    if inv.name == "uv" and args[:2] in (("pip", "install"), ("tool", "install")):
-        return args[2:]
-    if inv.name == "uv" and args[:1] == ("run",) and any(a == "--with" or a.startswith("--with=") for a in args):
-        return tuple(_with_values(args))
+    if inv.name == "uv":
+        return _uv_install(read_uv(args))
     if inv.name.startswith("python"):
         module = _python_module(args)
         return module[2:] if module[:2] == ("pip", "install") else None
@@ -108,9 +104,17 @@ def _run_target(args: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(packages)
 
 
-def _with_values(args: tuple[str, ...]) -> list[str]:
-    values = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "--with"]
-    return values + [a.split("=", 1)[1] for a in args if a.startswith("--with=")]
+def _uv_install(command: UvCommand) -> tuple[str, ...] | None:
+    """Packages a uv command adds, installs or runs: after global options such as ``--directory``."""
+    rest = command.rest
+    if command.subcommand == "run":
+        packages = tuple(value for option, value in command.options if option == "--with")
+        return packages or None
+    if command.subcommand == "tool" and rest[:1] == ("run",):
+        return _run_target(rest[1:])
+    if (command.subcommand, rest[:1]) in (("pip", ("install",)), ("tool", ("install",))):
+        return rest[1:]
+    return rest if command.subcommand == "add" else None
 
 
 def _package_names(args: tuple[str, ...]) -> list[str]:

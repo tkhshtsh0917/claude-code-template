@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from guard.model import Context
-from tests.support import ALLOW, ASK, HOME, VerdictTable
+from tests.support import ALLOW, ASK, DENY, HOME, VerdictTable
 
 
 class FindOnDiskTest(VerdictTable):
@@ -48,4 +48,53 @@ class FindOnDiskTest(VerdictTable):
                 (ALLOW, "find . -name '*.py' -print"),
             ],
             self.ctx,
+        )
+
+
+class UvOptionsTest(VerdictTable):
+    def test_options_with_values_do_not_hide_the_program(self) -> None:
+        self.check(
+            [
+                (DENY, "uv run --no-extra dev git push -f origin topic"),
+                (DENY, "uv run --no-build-package demo rm -rf ~"),
+                (DENY, "uv run -qp 3.12 git push -f origin topic"),
+                (ASK, "uv run --some-future-option x git push -f origin topic"),
+                (ALLOW, "uv run --no-extra dev pytest -q"),
+                (ALLOW, "uv run --frozen --no-sync -qq ruff check ."),
+                (ALLOW, "uv run --project .template --frozen --no-sync mypy src"),
+                (ALLOW, "uv run --python 3.9 python -I -m unittest"),
+                (ALLOW, "uv sync --locked --no-extra dev"),
+                (ALLOW, "uv --version"),
+            ]
+        )
+
+    def test_short_and_global_options_keep_installs_and_publishing_visible(self) -> None:
+        self.check(
+            [
+                (ASK, "uv run -w requests python app.py"),
+                (ASK, "uv run -wrequests python app.py"),
+                (ASK, "uv --directory . run --with requests python app.py"),
+                (ASK, "uv --directory . add requests"),
+                (ASK, "uv -q add requests"),
+                (ASK, "uv --directory . publish"),
+                (ASK, "uv --directory . tool run ruff"),
+                (ALLOW, "uv --directory . sync --locked"),
+                (ALLOW, "uv --directory . pip install -r requirements.txt"),
+            ]
+        )
+
+
+class GhApiShortFlagsTest(VerdictTable):
+    def test_joined_short_flags_are_read(self) -> None:
+        self.check(
+            [
+                (ASK, "gh api repos/o/r/issues -iF title=demo"),
+                (ASK, "gh api repos/o/r/issues -iftitle=demo"),
+                (ASK, "gh api repos/o/r/issues -iX POST"),
+                (ASK, "gh api repos/o/r/issues -iXPATCH"),
+                (ASK, "gh api repos/o/r/issues -iz"),
+                (ALLOW, "gh api -i repos/o/r/issues"),
+                (ALLOW, "gh api repos/o/r/issues -iXGET"),
+                (ALLOW, "gh api repos/o/r/issues -q '.[].title' -H 'Accept: application/json'"),
+            ]
         )
