@@ -66,7 +66,7 @@ def is_protected(raw: str, ctx: Context) -> bool:
     if path is None:  # a variable or substitution: fall back to the text
         return any(name in raw for name in PROJECT_FILES + HOME_FILES)
 
-    for root, names in [*((r, PROJECT_FILES) for r in _project_roots(ctx)), (ctx.home, HOME_FILES)]:
+    for root, names in [*((r, PROJECT_FILES) for r in project_roots(ctx)), (ctx.home, HOME_FILES)]:
         root = root.rstrip("/")
         for name in names:
             protected = root + "/" + name
@@ -93,7 +93,7 @@ def _glob_reaches(pattern: str, protected: str) -> bool:
     return True
 
 
-def _project_roots(ctx: Context) -> list[str]:
+def project_roots(ctx: Context) -> list[str]:
     """The project, and the checkout the command runs in when that is not the project.
 
     After a session enters a worktree, ``CLAUDE_PROJECT_DIR`` still names the main checkout,
