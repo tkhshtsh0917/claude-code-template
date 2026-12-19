@@ -47,7 +47,16 @@ Next steps in the repository:
 
 
 def run(repository: Path, root: Path, write: bool, update: bool = False) -> list[str]:
-    """Plan the installation of ``root`` into ``repository``; apply it when ``write``."""
+    """The notes of ``install``: what it does, keeps or warns about."""
+    return install(repository, root, write, update)[0]
+
+
+def install(repository: Path, root: Path, write: bool, update: bool = False) -> tuple[list[str], bool]:
+    """Plan the installation of ``root`` into ``repository``; apply it when ``write``.
+
+    Returns the notes, and whether a file is written (or would be, without ``write``): notes
+    alone, such as a kept file or a warning, change nothing.
+    """
     settings = repository / ".claude" / "settings.json"
     try:
         current = load(settings)
@@ -85,16 +94,20 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
     # link would carry the .gitignore change into another file.
     linked = [name for name in (".claude/settings.json", ".gitignore") if _linked(repository, name)]
     notes += [f"skip {repository / name} (a link is in the way; merge it by hand)" for name in linked]
+    new_settings = merged != current and ".claude/settings.json" not in linked
+    new_ignores = bool(ignores) and ".gitignore" not in linked
     if write:
         notes += install_files.apply(copies)  # the files first, so settings never name a missing hook
         update_hooks.apply(copies, extra)
-        if merged != current and ".claude/settings.json" not in linked:
+        if new_settings:
             write_atomically(settings, merged)
-        if ignores and ".gitignore" not in linked:
+        if new_ignores:
             append_ignores(repository / ".gitignore", ignores)
     installed = [c.target.relative_to(repository) for c in copies if c.action in ("add", "same", "replace")]
     installed += [Path(".claude/settings.json")] if ".claude/settings.json" not in linked else []
-    return notes + not_ignored(repository, ignores if not write else []) + unshared(repository, installed)
+    notes += not_ignored(repository, ignores if not write else []) + unshared(repository, installed)
+    changed = new_settings or new_ignores or bool(extra) or any(c.action in ("add", "replace") for c in copies)
+    return notes, changed
 
 
 def _template_settings(root: Path, repository: Path, copies: list[install_files.Copy], notes: list[str]) -> dict:
@@ -162,12 +175,14 @@ def main() -> None:
     if not repository.is_dir() or repository == ROOT:
         sys.exit(f"{repository} is not a separate existing directory")
 
-    notes = run(repository, ROOT, args.write, args.update)
+    notes, changed = install(repository, ROOT, args.write, args.update)
     print("\n".join(notes) if notes else "nothing to change")
-    if args.write and notes:
+    if changed and args.write:
         print(f"updated: {repository}{NEXT_STEPS}")
-    elif notes:
+    elif changed:
         print("\nrun again with --write to apply")
+    elif notes:  # kept files and warnings only: nothing was written, and nothing would be
+        print("\nnothing to change")
 
 
 if __name__ == "__main__":
