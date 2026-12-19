@@ -74,6 +74,13 @@ class InstallChecksTest(unittest.TestCase):
         self.assertNotIn("!.env.example", (self.repo / ".gitignore").read_text(encoding="utf-8"))
         self.assertEqual(git(self.repo, "status", "--porcelain", "--", ".env.example"), "")
 
+    def test_ignored_shared_settings_are_reported(self) -> None:
+        (self.repo / ".gitignore").write_text(".claude/settings.json\n", encoding="utf-8")
+
+        notes = run(self.repo, ROOT, write=True)
+
+        self.assertEqual(sum(n.startswith("warning: git ignores .claude/settings.json") for n in notes), 1)
+
     def test_a_template_with_a_linked_guard_file_is_never_started(self) -> None:
         for linked in ("guard_bash.py", "guard"):
             with self.subTest(linked=linked):

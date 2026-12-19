@@ -50,7 +50,7 @@ def not_ignored(repository: Path, pending: list[str]) -> list[str]:
 
 
 def unshared(repository: Path, installed: list[Path]) -> list[str]:
-    """Warn about installed files that git would not commit: a clone would get settings that run a missing file.
+    """Warn about installed files that git would not commit: a clone would lack them.
 
     Files git already tracks are left out, since ignoring does not stop their commits.
     """
@@ -58,8 +58,8 @@ def unshared(repository: Path, installed: list[Path]) -> list[str]:
     if not ignored:
         return []
     others = f" and {len(ignored) - 1} more" if len(ignored) > 1 else ""
-    return [f"warning: git ignores {ignored[0]}{others}, so a clone would get settings that run files it lacks;"
-            " change the .gitignore or add them with 'git add -f'"]  # fmt: skip
+    return [f"warning: git ignores {ignored[0]}{others}, so a clone would lack them (the shared settings,"
+            " or files those settings run); change the .gitignore or add them with 'git add -f'"]  # fmt: skip
 
 
 def _tracked_anyway(repository: Path) -> list[str]:

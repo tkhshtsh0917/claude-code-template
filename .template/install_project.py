@@ -89,6 +89,7 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
         if ignores and ".gitignore" not in linked:
             append_ignores(repository / ".gitignore", ignores)
     installed = [c.target.relative_to(repository) for c in copies if c.action in ("add", "same", "replace")]
+    installed += [Path(".claude/settings.json")] if ".claude/settings.json" not in linked else []
     return notes + not_ignored(repository, ignores if not write else []) + unshared(repository, installed)
 
 
