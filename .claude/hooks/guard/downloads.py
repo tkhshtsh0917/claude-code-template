@@ -5,8 +5,12 @@ download through a pipe writes it (``| tee f``, ``| cat > f``, ``| sed ... > f``
 or when it is a copy or a rename of such a file.
 It counts as run when a program, a script interpreter or ``uv run`` gets it as
 its script, an interpreter reads it on standard input (``bash < f``,
-``uv run python < f``, ``cat f | bash``), or Python runs it as a module
-(``python -m f`` after saving ``f.py``). Only one command string is considered, so a download in one
+``uv run python < f``, ``cat f | bash``), or Python starts it as a module
+(``python -m pkg.mod``, see ``module_start.py``).
+
+Scripts are matched by file name alone; modules by path, since many files are
+called ``__init__.py``. What a script or module imports is
+not followed. Only one command string is considered, so a download in one
 tool call and its execution in a later call is not linked here; the sandbox's
 network allowlist is what limits that case.
 """
@@ -17,6 +21,7 @@ import posixpath
 from collections.abc import Iterable
 
 from guard.invocation import SHELLS, Invocation
+from guard.module_start import python_module, starts_downloaded, uv_runs_module
 from guard.rules_exec import DOWNLOADERS, is_interpreter
 from guard.runners import runner_command
 
@@ -35,19 +40,19 @@ _INLINE = {
 
 
 def written_files(inv: Invocation, words: list[str], downloaded: Iterable[str] = (), piped: bool = False) -> set[str]:
-    """Basenames of files that now hold downloaded content.
+    """Paths, as the command line writes them, of files that now hold downloaded content.
 
     ``piped`` says that a downloader's output reaches this command through a pipe.
     """
     positional = [arg for arg in inv.args if not arg.startswith("-")]
     if piped:  # tee f, cat > f, sed ... > f: what reaches the file came from the download
-        return {posixpath.basename(arg) for arg in (positional if inv.name == "tee" else []) + list(inv.redirects)}
+        return _paths((positional if inv.name == "tee" else []) + list(inv.redirects))
     if (
         inv.name in _COPIERS
         and len(positional) > 1
-        and {posixpath.basename(a) for a in positional[:-1]} & set(downloaded)
+        and {posixpath.basename(a) for a in positional[:-1]} & _names(downloaded)
     ):
-        return {posixpath.basename(positional[-1])}
+        return _paths(positional[-1:])
     if inv.name not in DOWNLOADERS:
         return set()
 
@@ -69,61 +74,52 @@ def written_files(inv: Invocation, words: list[str], downloaded: Iterable[str] =
                 names.add(attached or following)  # -o f, -ofile, or a cluster such as -fsSLo f
     urls = [arg.split("?", 1)[0].rstrip("/") for arg in args if "://" in arg]
     if remote_name:
-        names.update(urls)  # saved under the URL's file name
+        names.update(posixpath.basename(url) for url in urls)  # saved under the URL's file name
     for i, word in enumerate(words[:-1]):
         if word in (">", ">>", ">|"):
             names.add(words[i + 1])
     names.update(word.lstrip(">|") for word in words if word.startswith(">") and len(word.lstrip(">|")) > 0)
-    return {posixpath.basename(name) for name in names if name and name != "-"}
+    return _paths(names)
+
+
+def _paths(written: Iterable[str]) -> set[str]:
+    return {posixpath.normpath(name) for name in written if name and name != "-"}
+
+
+def _names(downloaded: Iterable[str]) -> set[str]:
+    """The file names of the downloaded paths: what scripts are matched by."""
+    return {posixpath.basename(path) for path in downloaded}
 
 
 def runs_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]) -> bool:
     """True if ``inv`` executes or interprets one of the ``downloaded`` files."""
     downloaded = set(downloaded)
+    names = _names(downloaded)
     if not downloaded:
         return False
-    if "/" in words[0] and inv.name in downloaded:
+    if "/" in words[0] and inv.name in names:
         return True  # ./install.sh
     if inv.name == "uv" and (command := runner_command("uv", inv.args).argv):
+        if uv_runs_module(inv):
+            return starts_downloaded(command[0], downloaded)  # uv run -m install
         program = Invocation(posixpath.basename(command[0]), command[1:])
-        stdin = is_interpreter(program.name) and script_argument(program) is None and input_files(words) & downloaded
+        stdin = is_interpreter(program.name) and script_argument(program) is None and input_files(words) & names
         return (
-            posixpath.basename(command[0]) in downloaded or _interprets(program, downloaded) or bool(stdin)
+            posixpath.basename(command[0]) in names or _interprets(program, downloaded) or bool(stdin)
         )  # uv run python < install.py passes its input on
+    return _interprets(inv, downloaded, words)
+
+
+def _interprets(inv: Invocation, downloaded: set[str], words: Iterable[str] = ()) -> bool:
+    """True if the interpreter ``inv`` runs a downloaded file as its script, its module or its input."""
     if not is_interpreter(inv.name):
         return False
-    if _module_files(inv) & downloaded:
+    if starts_downloaded(python_module(inv), downloaded):
         return True  # python -m install, after saving install.py
     script = script_argument(inv)
     if script is None:
-        return bool(input_files(words) & downloaded)  # bash < install.sh
-    return posixpath.basename(script) in downloaded
-
-
-def _interprets(inv: Invocation, downloaded: set[str]) -> bool:
-    script = script_argument(inv) if is_interpreter(inv.name) else ""
-    return bool(_module_files(inv) & downloaded) or (bool(script) and posixpath.basename(script or "") in downloaded)
-
-
-def _module_files(inv: Invocation) -> set[str]:
-    """The file names ``python -m pkg.mod`` could run: ``mod.py``, or a package's ``__main__.py``.
-
-    Files are tracked by name only, so a module of the same name elsewhere is treated alike.
-    """
-    if inv.name.rstrip("0123456789.") != "python":
-        return set()
-    args = list(inv.args)
-    while args:
-        arg = args.pop(0)
-        flags, found, attached = arg[1:].partition("m") if arg.startswith("-") and arg[1:2] != "-" else ("", "", "")
-        if found and not set(flags) & set("WXc"):  # -m demo, -mdemo, -Im demo
-            module = attached or (args[0] if args else "")
-            return {module.rsplit(".", 1)[-1] + ".py", "__main__.py"} if module else set()
-        if arg in _VALUE_OPTIONS and args:
-            args.pop(0)
-        elif arg == "-c" or not arg.startswith("-"):
-            break  # inline code or a script: a later -m is the script's own argument
-    return set()
+        return bool(input_files(list(words)) & _names(downloaded))  # bash < install.sh
+    return posixpath.basename(script) in _names(downloaded)
 
 
 def script_argument(inv: Invocation) -> str | None:
@@ -154,6 +150,6 @@ def input_files(words: list[str]) -> set[str]:
 
 def reads_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]) -> bool:
     """True if ``inv`` passes a downloaded file's content down a pipe (``cat f |``, ``< f``)."""
-    downloaded = set(downloaded)
+    names = _names(downloaded)
     named = {posixpath.basename(arg) for arg in inv.args if not arg.startswith("-")}
-    return bool(downloaded & (input_files(words) | (named if inv.name in ("cat", "tac", "head", "tail") else set())))
+    return bool(names & (input_files(words) | (named if inv.name in ("cat", "tac", "head", "tail") else set())))
