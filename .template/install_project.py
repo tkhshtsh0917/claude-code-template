@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import install_files  # noqa: E402
 import update_hooks  # noqa: E402
+from env_samples import broad_reincludes  # noqa: E402
 from ignore_entries import append_ignores, missing_ignores, not_ignored, unshared  # noqa: E402
 from settings_files import disabled_protections, load, merge, write_atomically  # noqa: E402
 
@@ -107,7 +108,7 @@ def install(repository: Path, root: Path, write: bool, update: bool = False) -> 
     installed += [Path(".claude/settings.json")] if ".claude/settings.json" not in linked else []
     notes += not_ignored(repository, ignores if not write else []) + unshared(repository, installed)
     changed = new_settings or new_ignores or bool(extra) or any(c.action in ("add", "replace") for c in copies)
-    return notes, changed
+    return notes + broad_reincludes(repository), changed
 
 
 def _template_settings(root: Path, repository: Path, copies: list[install_files.Copy], notes: list[str]) -> dict:
