@@ -1,4 +1,4 @@
-"""Judge how dangerous it is to delete a path, without touching the disk.
+"""Judge how dangerous it is to delete a path, reading the disk only to resolve links above the project.
 
 A path is resolved against the ``Context`` (``~``, ``$HOME``, ``$PWD``,
 ``$CLAUDE_PROJECT_DIR`` and a ``$TMPDIR`` the hook saw set are understood). Deleting inside
@@ -10,6 +10,7 @@ that collapses to one of these when a variable is empty is denied.
 
 from __future__ import annotations
 
+import os
 import posixpath
 import re
 
@@ -89,7 +90,24 @@ def expand(raw: str, ctx: Context) -> str | None:
         if not ctx.cwd:
             return None
         text = posixpath.join(ctx.cwd, text)
-    return posixpath.normpath(text)
+    return in_project_spelling(posixpath.normpath(text), ctx)
+
+
+def in_project_spelling(path: str, ctx: Context, whole: bool = False) -> str:
+    """``path`` written from the project's path when it reaches the project by another one.
+
+    A link above the project gives it two spellings (``/tmp`` and ``/private/tmp`` on macOS);
+    the checks compare text, so a path in the other spelling would look outside the project.
+    The last part is resolved only with ``whole`` (for a working directory): deleting a link
+    removes the link, not what it points to. This is the one place that reads the disk.
+    """
+    if not ctx.project_real or _is_within(path, ctx.project_dir):
+        return path
+    head, tail = posixpath.split(path)
+    real = os.path.realpath(path) if whole or not tail else posixpath.join(os.path.realpath(head), tail)
+    if _is_within(real, ctx.project_real):
+        return ctx.project_dir.rstrip("/") + real[len(ctx.project_real.rstrip("/")) :]
+    return path
 
 
 def _known_variable(name: str, ctx: Context) -> str | None:

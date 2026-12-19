@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
 import tempfile
+import unittest
 from pathlib import Path
 
 from guard.model import Context
@@ -131,3 +136,39 @@ class DownloadedInputTest(VerdictTable):
                 (ALLOW, f"{CURL}.json | cat > data.json && python -m json.tool data.json"),
             ]
         )
+
+
+class TwoSpellingsTest(unittest.TestCase):
+    """A link above the project (``/tmp`` and ``/private/tmp`` on macOS) gives it two spellings."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.real = Path(tmp.name).resolve() / "real"
+        (self.real / ".claude" / "hooks").mkdir(parents=True)
+        self.link = Path(tmp.name).resolve() / "link"
+        self.link.symlink_to(self.real)
+
+    def decision(self, command: str, project: Path, cwd: Path) -> str:
+        event = {
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "cwd": str(cwd),
+            "tool_input": {"command": command},
+        }
+        done = subprocess.run(
+            [sys.executable, "-I", str(Path(__file__).resolve().parents[1] / "guard_bash.py")],
+            input=json.dumps(event), capture_output=True, text=True, timeout=30,
+            env={"PATH": os.environ.get("PATH", ""), "HOME": str(self.real.parent), "CLAUDE_PROJECT_DIR": str(project)},
+        )  # fmt: skip
+        return json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] if done.stdout else "allow"
+
+    def test_protected_files_are_found_whichever_spelling_is_used(self) -> None:
+        for project, cwd in ((self.link, self.real), (self.real, self.link)):
+            for command in ("cd .claude && rm -rf hooks", "env -C .claude rm -rf hooks",
+                            f"rm -rf {self.real}/.claude/hooks", f"rm -rf {self.link}/.claude/hooks",
+                            f"echo x > {self.real}/.claude/settings.json"):  # fmt: skip
+                with self.subTest(project=project.name, cwd=cwd.name, command=command):
+                    self.assertEqual(self.decision(command, project, cwd), "ask")
+            with self.subTest(project=project.name, cwd=cwd.name, command="rm -rf src/x"):
+                self.assertEqual(self.decision("rm -rf src/x", project, cwd), "allow")

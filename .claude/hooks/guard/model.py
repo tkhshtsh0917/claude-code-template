@@ -60,6 +60,7 @@ class Context:
     home: str
     temp_dirs: tuple[str, ...] = ()
     tmpdir: str = ""  # the value of TMPDIR, when it is set
+    project_real: str = ""  # the project's path with links resolved (/private/tmp/x for /tmp/x on macOS)
 
     def with_cwd(self, cwd: str) -> Context:
         """Return a copy after a ``cd`` to ``cwd`` (empty when unknown)."""
