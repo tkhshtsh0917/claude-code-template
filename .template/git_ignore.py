@@ -32,9 +32,13 @@ def check_ignore(repository: Path, paths: list[str], index: bool = False) -> set
     return {path for path in found.stdout.split("\0") if path}
 
 
-def decided_by(repository: Path, paths: list[str], patterns: list[str]) -> list[str]:
-    """The ``paths`` whose fate one of the root .gitignore's ``patterns`` decides, as git reports it."""
-    if not paths:
+def decided_by(repository: Path, paths: list[str], lines: dict[int, str]) -> list[str]:
+    """The ``paths`` whose fate one of the root .gitignore's ``lines`` decides, as git reports it.
+
+    ``lines`` maps line numbers to patterns. Git names the one line that decides each path (the
+    last that matches), so the same pattern written again on another line does not count.
+    """
+    if not paths or not lines:
         return []
     command = ["git", "-C", str(repository), "check-ignore", "--no-index", "-v", "-z", "--stdin"]
     try:
@@ -42,5 +46,9 @@ def decided_by(repository: Path, paths: list[str], patterns: list[str]) -> list[
     except OSError:
         return []
     fields = done.stdout.split("\0")  # source, line number, pattern, path: four fields for each match
-    rows = zip(fields[0::4], fields[2::4], fields[3::4])
-    return sorted(path for source, pattern, path in rows if source == ".gitignore" and pattern in patterns)
+    rows = zip(fields[0::4], fields[1::4], fields[2::4], fields[3::4])
+    return sorted(
+        path
+        for source, number, pattern, path in rows
+        if source == ".gitignore" and number.isdigit() and lines.get(int(number)) == pattern
+    )

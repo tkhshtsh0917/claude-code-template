@@ -49,14 +49,14 @@ def broad_reincludes(repository: Path) -> list[str]:
 
     Such a line also lifts samples that an earlier rule of the repository ignores. It is not
     changed here (the file is only ever appended to, and the line may be relied on by now);
-    the warning names the samples in subfolders that git shows because of it.
+    the warning names the samples in subfolders that git shows because of that very line.
     """
     path = repository / ".gitignore"
-    lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
-    broad = [f"!{name}" for name in SAMPLES if f"!{name}" in _own_block(lines)]
+    own = _own_lines(path.read_bytes()) if path.is_file() else {}
+    broad = [f"!{name}" for name in SAMPLES if f"!{name}" in own.values()]
     if not broad:
         return []
-    shown = decided_by(repository, untracked_samples(repository), broad)
+    shown = decided_by(repository, untracked_samples(repository), {n: p for n, p in own.items() if p in broad})
     listed = f" Git now shows {', '.join(shown)} because of it." if shown else ""
     anchored = " and ".join(f"'!/{line[1:]}'" for line in broad)
     return [
@@ -66,10 +66,16 @@ def broad_reincludes(repository: Path) -> list[str]:
     ]
 
 
-def _own_block(lines: list[str]) -> list[str]:
-    """The lines the template appended: from its comment to the next empty line, for every such block."""
-    found, inside = [], False
-    for line in (line.strip() for line in lines):
+def _own_lines(text: bytes) -> dict[int, str]:
+    """The lines the template appended, by line number as git counts them.
+
+    A block runs from the template's comment to the next empty line; every such block counts.
+    Lines are split at line feeds only, as git splits them, so that the numbers agree.
+    """
+    found: dict[int, str] = {}
+    inside = False
+    for number, raw in enumerate(text.split(b"\n"), start=1):
+        line = raw.decode("utf-8", "replace").strip()
         inside = line == MARKER or (inside and bool(line))
-        found += [line] if inside else []
+        found |= {number: line} if inside else {}
     return found

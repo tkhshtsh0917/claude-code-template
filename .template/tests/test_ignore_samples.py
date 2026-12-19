@@ -81,6 +81,33 @@ class IgnoreSamplesTest(unittest.TestCase):
         self.assertFalse([note for note in notes if "version 0.4.0" in note])
         self.assertEqual(self.shown(), ["service/.env.example"])  # as the repository's own line has it
 
+    def old_lines_note(self, write: bool = True) -> str:
+        notes = [note for note in run(self.repo, ROOT, write=write) if "version 0.4.0" in note]
+        self.assertEqual(len(notes), 1)
+        return notes[0]
+
+    def test_the_old_lines_are_blamed_only_for_samples_git_shows_because_of_them(self) -> None:
+        rules = ["service/.env.*", "!.env.example", "!.env.sample"]
+        for name in (".env.example", ".env.sample"):
+            (self.repo / "service" / name).write_text("X=\n", encoding="utf-8")
+        layouts = {
+            "yours after": [*OLD_BLOCK, "# Project rules", *rules],
+            "yours before": [*rules, *OLD_BLOCK],
+            "two blocks": [*rules, *OLD_BLOCK, *OLD_BLOCK[1:]],
+        }
+        for layout, lines in layouts.items():
+            with self.subTest(layout=layout):
+                self.ignore.write_text("\n".join(lines), encoding="utf-8")
+                note = self.old_lines_note(write=False)
+                deciding = git(self.repo, "check-ignore", "-v", "--no-index", "service/.env.sample").split(":")[1]
+
+                if layout == "yours after":
+                    self.assertNotIn("Git now shows", note)  # git goes by lines 11 and 12, which are yours
+                    self.assertGreater(int(deciding), len(OLD_BLOCK))
+                else:
+                    self.assertIn("Git now shows service/.env.example, service/.env.sample because of it", note)
+                self.assertIn("'!/.env.example' and '!/.env.sample'", note)
+
 
 if __name__ == "__main__":
     unittest.main()
