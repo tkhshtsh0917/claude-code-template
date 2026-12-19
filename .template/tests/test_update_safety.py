@@ -79,6 +79,16 @@ class UpdateSafetyTest(unittest.TestCase):
         self.assertTrue((hooks / "guard_bash.py").is_file() and (hooks / "guard_alias.py").is_file())
         self.assertEqual(git(repo, "status", "--porcelain"), "")
 
+    def test_an_update_of_what_is_already_current_reports_nothing(self) -> None:
+        repo = self.installed("app")
+        (repo / ".claude/CLAUDE.md").write_bytes((ROOT / ".claude/CLAUDE.md").read_bytes())
+        before = (repo / ".claude/settings.json").read_bytes()
+
+        notes = run(repo, ROOT, write=True, update=True)
+
+        self.assertEqual(notes, [])
+        self.assertEqual((repo / ".claude/settings.json").read_bytes(), before)
+
     def test_replaced_files_keep_their_narrower_mode(self) -> None:
         repo = self.installed("app")
         module = repo / ".claude/hooks/guard/decide.py"

@@ -66,12 +66,16 @@ def run(repository: Path, root: Path, write: bool, update: bool = False) -> list
         if clash:
             sys.exit(f"cannot update: {clash}; rename the file by hand; nothing was changed")
         base = update_hooks.without_guard(current)
-        notes += ["replace the guard's entry in hooks.PreToolUse"] if base != current else []
     template = _keep_existing_denials(_template_settings(root, repository, copies, notes), base, notes)
     if update and "hooks" not in template:  # the old entry would go and no new one come
         reason = next(note for note in notes if note.startswith("not registering the guard: "))
         sys.exit(f"cannot update: {reason.removeprefix('not registering the guard: ')}; nothing was changed")
-    merged = merge(base, template, "", notes)
+    changes = ["replace the guard's entry in hooks.PreToolUse"] if base != current else []
+    merged = merge(base, template, "", changes)
+    if merged == current and base != current:  # the update puts the same entry back: report no change
+        changes = []
+        merge(current, template, "", changes)
+    notes += changes
     ignores = missing_ignores(repository / ".gitignore", repository)
     notes += install_files.describe(copies) + update_hooks.describe(copies, extra)
     notes += [f"add to .gitignore: {line}" for line in ignores]

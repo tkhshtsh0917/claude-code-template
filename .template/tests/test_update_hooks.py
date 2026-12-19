@@ -70,6 +70,7 @@ class UpdateTest(unittest.TestCase):
         notes = run(self.repo, self.template, write=False, update=True)
 
         self.assertIn("remove " + str(self.repo / ".claude/hooks/guard/retired.py"), notes)
+        self.assertIn("replace the guard's entry in hooks.PreToolUse", notes)  # its matcher is an older one
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
     def test_uncommitted_changes_in_the_hooks_stop_it(self) -> None:
