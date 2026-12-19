@@ -153,20 +153,36 @@ def same_file_clash(copies: list[install_files.Copy], extra: list[Path]) -> str:
     return ""
 
 
+def _first_link(hooks: Path) -> Path | None:
+    """A symbolic link at ``hooks``, above it up to the template's root, or anywhere inside it."""
+    for path in (hooks.parent, hooks):
+        if path.is_symlink():
+            return path
+    for folder, folders, files in os.walk(hooks):  # does not walk into linked folders
+        for name in sorted(folders + files):
+            if os.path.islink(os.path.join(folder, name)):
+                return Path(folder, name)
+    return None
+
+
 def works(root: Path, repository: Path) -> str:
     """Why the template's guard cannot start, or '' when it answers a harmless command.
 
     A partial copy of the template could lack a module; registering the guard then would
-    run whatever file the repository has under that name, or nothing.
+    run whatever file the repository has under that name, or nothing. The guard is started
+    even for a plan without ``--write``, so it is not started when a link is among its files.
     """
     event = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "true"},
              "cwd": str(repository)}  # fmt: skip
     guard = root / HOOKS / "guard_bash.py"
+    linked = _first_link(root / HOOKS)
+    if linked:  # never started: a link could lead to code that is not the template's
+        return f"{linked} is a symbolic link"
     if not guard.is_file():
         return f"{guard} is missing"
     try:
         done = subprocess.run(
-            [sys.executable, "-I", str(guard)], input=json.dumps(event), capture_output=True, text=True, timeout=30,
+            [sys.executable, "-I", "-B", str(guard)], input=json.dumps(event), capture_output=True, text=True, timeout=30,
             env={**os.environ, "CLAUDE_PROJECT_DIR": str(repository)},
         )  # fmt: skip
     except (OSError, subprocess.TimeoutExpired) as exc:

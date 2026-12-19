@@ -74,6 +74,24 @@ class InstallChecksTest(unittest.TestCase):
         self.assertNotIn("!.env.example", (self.repo / ".gitignore").read_text(encoding="utf-8"))
         self.assertEqual(git(self.repo, "status", "--porcelain", "--", ".env.example"), "")
 
+    def test_a_template_with_a_linked_guard_file_is_never_started(self) -> None:
+        for linked in ("guard_bash.py", "guard"):
+            with self.subTest(linked=linked):
+                template = self.tmp / f"template-{linked}"
+                shutil.copytree(ROOT / ".claude", template / ".claude", ignore=shutil.ignore_patterns("__pycache__"))
+                marker = self.tmp / f"ran-{linked}"
+                elsewhere = self.tmp / f"elsewhere-{linked}"
+                elsewhere.mkdir()
+                (elsewhere / "__init__.py").write_text(f"open({str(marker)!r}, 'w').close()\n", encoding="utf-8")
+                target = template / ".claude/hooks" / linked
+                shutil.rmtree(target) if target.is_dir() else target.unlink()
+                target.symlink_to(elsewhere if linked == "guard" else elsewhere / "__init__.py")
+
+                notes = run(self.repo, template, write=False)
+
+                self.assertFalse(marker.exists())
+                self.assertIn(f"{target} is a symbolic link", "\n".join(notes))
+
     def test_tracked_files_that_should_be_ignored_are_reported(self) -> None:
         (self.repo / ".claude").mkdir()
         (self.repo / ".claude/settings.local.json").write_text("{}", encoding="utf-8")
