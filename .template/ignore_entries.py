@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 import subprocess
 from pathlib import Path
 
@@ -15,15 +16,18 @@ GITIGNORE = [
     ".cache/",
     "__pycache__/",
 ]
-# Samples meant to be committed: re-included after ".env.*", unless the repository already ignores them.
+# Samples meant to be committed. ".env.*" would hide them, so those git shows today are re-included,
+# each by its own path: a pattern without a folder would also lift samples the repository ignores elsewhere.
 SAMPLES = [".env.example", ".env.sample"]
 
 
 def missing_ignores(path: Path, repository: Path) -> list[str]:
-    """The template's .gitignore entries that ``path`` lacks, with ``!`` lines for samples not ignored now.
+    """The template's .gitignore entries that ``path`` lacks, with ``!`` lines that keep today's samples visible.
 
-    A sample the repository ignores today stays ignored; one it does not is re-included, so
-    ".env.*" changes nothing for it. Without git, no sample is re-included.
+    ".env.*" matches in every folder. A sample at the root is re-included unless the repository
+    ignores it now; one in a subfolder only if it exists and git shows it as untracked (a tracked
+    file stays tracked whatever the entries say). No other sample is re-included, so a rule such
+    as ``service/.env.example`` keeps its effect. Without git, no sample is re-included.
     """
     present = {line.strip() for line in path.read_text(encoding="utf-8").splitlines()} if path.exists() else set()
     missing = [line for line in GITIGNORE if line not in present]
@@ -32,7 +36,21 @@ def missing_ignores(path: Path, repository: Path) -> list[str]:
     ignored_now = _check_ignore(repository, SAMPLES)
     if ignored_now is None:
         return missing
-    return missing + [f"!{name}" for name in SAMPLES if name not in ignored_now and f"!{name}" not in present]
+    visible = [name for name in SAMPLES if name not in ignored_now] + _untracked_samples(repository)
+    keep = [f"!/{_escaped(name)}" for name in visible]
+    return missing + [line for line in keep if line not in present]
+
+
+def _untracked_samples(repository: Path) -> list[str]:
+    """Sample files in subfolders that git lists as untracked and not ignored: ".env.*" would hide them."""
+    listed = _git_names(repository, ["ls-files", "-z", "--others", "--exclude-standard"])
+    names = (name for name in listed if "/" in name and name.rsplit("/", 1)[-1] in SAMPLES)
+    return sorted(name for name in names if "\n" not in name)  # a line break cannot be written as a pattern
+
+
+def _escaped(name: str) -> str:
+    """``name`` as a .gitignore pattern that matches only that path."""
+    return re.sub(r"([\\*?\[\]#! ])", r"\\\1", name)
 
 
 def not_ignored(repository: Path, pending: list[str]) -> list[str]:
@@ -64,17 +82,23 @@ def unshared(repository: Path, installed: list[Path]) -> list[str]:
 
 def _tracked_anyway(repository: Path) -> list[str]:
     """Files git tracks although the template's entries ignore them: ignoring does not stop their commits."""
-    try:
-        listed = subprocess.run(
-            ["git", "-C", str(repository), "ls-files", "-z", "--cached", "--ignored", "--exclude-standard"],
-            capture_output=True, text=True,
-        )  # fmt: skip
-    except OSError:
-        return []
-    tracked = [name for name in listed.stdout.split("\0") if name] if listed.returncode == 0 else []
-    ours = [name for name in tracked if any(_matches(entry, name) for entry in GITIGNORE)]
+    tracked = _git_names(repository, ["ls-files", "-z", "--cached", "--ignored", "--exclude-standard"])
+    ours = [
+        name
+        for name in tracked
+        if name.rsplit("/", 1)[-1] not in SAMPLES and any(_matches(entry, name) for entry in GITIGNORE)
+    ]
     return [f"warning: git tracks {name} although it should be ignored; 'git rm --cached {name}' stops that"
             for name in ours]  # fmt: skip
+
+
+def _git_names(repository: Path, args: list[str]) -> list[str]:
+    """The NUL-separated names a git command prints; empty without git or outside a checkout."""
+    try:
+        listed = subprocess.run(["git", "-C", str(repository), *args], capture_output=True, text=True)
+    except OSError:
+        return []
+    return [name for name in listed.stdout.split("\0") if name] if listed.returncode == 0 else []
 
 
 def _check_ignore(repository: Path, paths: list[str], index: bool = False) -> set[str] | None:

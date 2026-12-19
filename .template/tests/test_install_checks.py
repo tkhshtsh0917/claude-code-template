@@ -74,6 +74,22 @@ class InstallChecksTest(unittest.TestCase):
         self.assertNotIn("!.env.example", (self.repo / ".gitignore").read_text(encoding="utf-8"))
         self.assertEqual(git(self.repo, "status", "--porcelain", "--", ".env.example"), "")
 
+    def test_samples_the_repository_ignores_elsewhere_stay_ignored(self) -> None:
+        (self.repo / ".gitignore").write_text("service/.env.example\n", encoding="utf-8")
+        for folder in ("service", "open api", "tracked"):
+            (self.repo / folder).mkdir()
+            (self.repo / folder / ".env.example").write_text("X=\n", encoding="utf-8")
+        git(self.repo, "add", "tracked/.env.example")
+
+        notes = run(self.repo, ROOT, write=True)
+        (self.repo / "later").mkdir()
+        (self.repo / "later" / ".env.example").write_text("X=\n", encoding="utf-8")
+
+        shown = git(self.repo, "status", "--porcelain", "-uall", "--", "*.env.example").splitlines()
+        self.assertEqual(sorted(shown), ['?? "open api/.env.example"', "A  tracked/.env.example"])
+        self.assertNotIn("although it should be ignored", "\n".join(notes))
+        self.assertEqual(run(self.repo, ROOT, write=True), [])  # nothing more to add the second time
+
     def test_ignored_shared_settings_are_reported(self) -> None:
         (self.repo / ".gitignore").write_text(".claude/settings.json\n", encoding="utf-8")
 
