@@ -65,9 +65,10 @@ class UpdateSafetyTest(unittest.TestCase):
 
     def test_an_extra_name_for_a_shipped_file_stops_it(self) -> None:
         # A hard link stands in for a name that differs only in case on a file system that ignores case.
+        # Its name differs in more than case, so that the link can be made on such a file system too.
         repo = self.installed("app")
         hooks = repo / ".claude/hooks"
-        os.link(hooks / "guard_bash.py", hooks / "Guard_Bash.py")
+        os.link(hooks / "guard_bash.py", hooks / "guard_alias.py")
         git(repo, "add", "-A")
         git(repo, "commit", "-qm", "a second name")
 
@@ -75,7 +76,8 @@ class UpdateSafetyTest(unittest.TestCase):
             run(repo, ROOT, write=True, update=True)
 
         self.assertIn("are the same file here", str(raised.exception))
-        self.assertTrue((hooks / "Guard_Bash.py").exists())
+        self.assertTrue((hooks / "guard_bash.py").is_file() and (hooks / "guard_alias.py").is_file())
+        self.assertEqual(git(repo, "status", "--porcelain"), "")
 
     def test_replaced_files_keep_their_narrower_mode(self) -> None:
         repo = self.installed("app")
