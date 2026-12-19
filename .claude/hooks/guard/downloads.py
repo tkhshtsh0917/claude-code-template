@@ -4,8 +4,9 @@ A file counts as downloaded when a downloader writes it, when a command fed a
 download through a pipe writes it (``| tee f``, ``| cat > f``, ``| sed ... > f``),
 or when it is a copy or a rename of such a file.
 It counts as run when a program, a script interpreter or ``uv run`` gets it as
-its script, or an interpreter reads it on standard input (``bash < f``,
-``uv run python < f``, ``cat f | bash``). Only one command string is considered, so a download in one
+its script, an interpreter reads it on standard input (``bash < f``,
+``uv run python < f``, ``cat f | bash``), or Python runs it as a module
+(``python -m f`` after saving ``f.py``). Only one command string is considered, so a download in one
 tool call and its execution in a later call is not linked here; the sandbox's
 network allowlist is what limits that case.
 """
@@ -91,6 +92,8 @@ def runs_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]
         )  # uv run python < install.py passes its input on
     if not is_interpreter(inv.name):
         return False
+    if _module_files(inv) & downloaded:
+        return True  # python -m install, after saving install.py
     script = script_argument(inv)
     if script is None:
         return bool(input_files(words) & downloaded)  # bash < install.sh
@@ -99,7 +102,28 @@ def runs_downloaded(inv: Invocation, words: list[str], downloaded: Iterable[str]
 
 def _interprets(inv: Invocation, downloaded: set[str]) -> bool:
     script = script_argument(inv) if is_interpreter(inv.name) else ""
-    return bool(script) and posixpath.basename(script or "") in downloaded
+    return bool(_module_files(inv) & downloaded) or (bool(script) and posixpath.basename(script or "") in downloaded)
+
+
+def _module_files(inv: Invocation) -> set[str]:
+    """The file names ``python -m pkg.mod`` could run: ``mod.py``, or a package's ``__main__.py``.
+
+    Files are tracked by name only, so a module of the same name elsewhere is treated alike.
+    """
+    if inv.name.rstrip("0123456789.") != "python":
+        return set()
+    args = list(inv.args)
+    while args:
+        arg = args.pop(0)
+        flags, found, attached = arg[1:].partition("m") if arg.startswith("-") and arg[1:2] != "-" else ("", "", "")
+        if found and not set(flags) & set("WXc"):  # -m demo, -mdemo, -Im demo
+            module = attached or (args[0] if args else "")
+            return {module.rsplit(".", 1)[-1] + ".py", "__main__.py"} if module else set()
+        if arg in _VALUE_OPTIONS and args:
+            args.pop(0)
+        elif arg == "-c" or not arg.startswith("-"):
+            break  # inline code or a script: a later -m is the script's own argument
+    return set()
 
 
 def script_argument(inv: Invocation) -> str | None:
