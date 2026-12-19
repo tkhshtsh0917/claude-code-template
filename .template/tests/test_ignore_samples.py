@@ -86,6 +86,24 @@ class IgnoreSamplesTest(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         return notes[0]
 
+    def test_a_sample_tracked_under_the_old_lines_stays_tracked_and_the_named_command_finds_it(self) -> None:
+        self.ignore.write_text("\n".join(["service/.env.example", *OLD_BLOCK]), encoding="utf-8")
+        (self.repo / "service/.env.example").write_text("X=\n", encoding="utf-8")
+        git(self.repo, "add", "service/.env.example")
+        text, index = self.ignore.read_bytes(), git(self.repo, "ls-files", "--stage")
+
+        preview = self.old_lines_note(write=False)
+        self.assertEqual((self.ignore.read_bytes(), git(self.repo, "ls-files", "--stage")), (text, index))
+        self.assertIn("'git ls-files -ci --exclude-standard'", preview)
+        self.ignore.write_text(text.decode().replace("\n!.env.", "\n!/.env."), encoding="utf-8")
+        notes = run(self.repo, ROOT, write=True)
+        fixed = self.ignore.read_bytes()
+
+        self.assertFalse([note for note in notes if "version 0.4.0" in note])
+        self.assertEqual(git(self.repo, "ls-files", "--stage"), index)  # still tracked: nothing is untracked for you
+        self.assertEqual(git(self.repo, "ls-files", "-ci", "--exclude-standard").split(), ["service/.env.example"])
+        self.assertEqual((run(self.repo, ROOT, write=True), self.ignore.read_bytes()), ([], fixed))  # once is enough
+
     def test_the_old_lines_are_blamed_only_for_samples_git_shows_because_of_them(self) -> None:
         rules = ["service/.env.*", "!.env.example", "!.env.sample"]
         for name in (".env.example", ".env.sample"):

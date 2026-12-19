@@ -49,7 +49,8 @@ def broad_reincludes(repository: Path) -> list[str]:
 
     Such a line also lifts samples that an earlier rule of the repository ignores. It is not
     changed here (the file is only ever appended to, and the line may be relied on by now);
-    the warning names the samples in subfolders that git shows because of that very line.
+    the warning names the samples in subfolders that git shows because of that very line, and
+    says how to find the files git already tracks, which no change of the .gitignore affects.
     """
     path = repository / ".gitignore"
     own = _own_lines(path.read_bytes()) if path.is_file() else {}
@@ -62,7 +63,10 @@ def broad_reincludes(repository: Path) -> list[str]:
     return [
         f"warning: .gitignore has {' and '.join(map(repr, broad))} from version 0.4.0 of this template, which"
         f" re-includes the name in every folder, also where a rule of yours ignores it.{listed} Change it to"
-        f" {anchored}, and add a '!/folder/name' line for each sample in a subfolder that is meant to be committed"
+        f" {anchored}, and add a '!/folder/name' line for each sample in a subfolder that is meant to be committed."
+        " Files git already tracks stay tracked whatever the .gitignore says: after the change,"
+        " 'git ls-files -ci --exclude-standard' lists the tracked files the .gitignore ignores (not only samples);"
+        " keep each one that is meant to be shared, and stop tracking the others with 'git rm --cached'"
     ]
 
 
